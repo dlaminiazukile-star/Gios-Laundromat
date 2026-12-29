@@ -7,7 +7,13 @@
 ## Cloudflare build settings (Workers & Pages > Create > connect GitHub)
 - Worker name: `gios-laundromat`
 - Build command: `npm run build`
-- Deploy command: `npx wrangler deploy && npx wrangler deploy -c redirect/wrangler.jsonc`
+- Deploy command: `npx wrangler deploy`
+
+The redirect is its own Worker, connected to the same repo:
+- Worker name: `gios-laundromat-redirect`
+- Root directory: `redirect`, no build command, deploy command `npx wrangler deploy`
+
+Do not deploy both from one build: Cloudflare forces the connected Worker's name, so the redirect would overwrite the website.
 
 ## Custom domains, added only after testing the workers.dev address
 - gios-laundromat: gioslaundromat.shop
