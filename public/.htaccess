@@ -1,0 +1,36 @@
+# Apache / cPanel / Hostinger hosting
+<IfModule mod_rewrite.c>
+  RewriteEngine On
+
+  # 1) Old misspelled domain (and www versions) -> the correct domain, permanent (301)
+  RewriteCond %{HTTP_HOST} ^(www\.)?gioslaudromat\.shop$ [NC,OR]
+  RewriteCond %{HTTP_HOST} ^www\.gioslaundromat\.shop$ [NC]
+  RewriteRule ^(.*)$ https://gioslaundromat.shop/$1 [L,R=301]
+
+  # 2) Force HTTPS on every route
+  RewriteCond %{HTTPS} !=on
+  RewriteCond %{HTTP:X-Forwarded-Proto} !=https
+  RewriteRule ^(.*)$ https://%{HTTP_HOST}%{REQUEST_URI} [L,R=301]
+
+  # 3) MAINTENANCE MODE (see MAINTENANCE.md)
+  #    ON  = an (empty) file called  maintenance.on  exists in public_html
+  #    OFF = delete that file.  Visitors then see maintenance.html with a 503 "back soon" status.
+  #    Only the real website address is affected, so a temporary preview address still shows the real site.
+  RewriteCond %{DOCUMENT_ROOT}/maintenance.on -f
+  RewriteCond %{HTTP_HOST} ^gioslaundromat\.shop$ [NC]
+  RewriteCond %{REQUEST_URI} !^/maintenance\.html$
+  # Optional: let your own internet address through. Remove the # and put your IP (search "what is my IP"):
+  # RewriteCond %{REMOTE_ADDR} !^123\.123\.123\.123$
+  RewriteRule ^ - [R=503,L]
+</IfModule>
+
+# Page shown while maintenance mode is on
+ErrorDocument 503 /maintenance.html
+
+<IfModule mod_headers.c>
+  Header always set Strict-Transport-Security "max-age=31536000; includeSubDomains" env=HTTPS
+  Header always set X-Content-Type-Options "nosniff"
+  Header always set X-Frame-Options "SAMEORIGIN"
+  Header always set Referrer-Policy "strict-origin-when-cross-origin"
+  Header always set Permissions-Policy "camera=(), microphone=(), geolocation=()"
+</IfModule>

@@ -17,43 +17,47 @@ import {
 } from 'lucide-react';
 import { LaundryOrder, OrderTimelineStep } from '../types';
 import { BUSINESS_INFO } from '../data/servicesData';
+import { formatItemQty } from '../utils/format';
 
 interface TrackingDashboardProps {
   orders: LaundryOrder[];
   selectedOrderId?: string;
-  onSelectOrder: (orderId: string) => void;
+  onSearchOrder: (orderId: string, phone: string) => Promise<boolean>;
   onViewInvoice: (order: LaundryOrder) => void;
 }
 
 export const TrackingDashboard: React.FC<TrackingDashboardProps> = ({
   orders,
   selectedOrderId,
-  onSelectOrder,
+  onSearchOrder,
   onViewInvoice,
 }) => {
   const [searchInput, setSearchInput] = useState('');
+  const [phoneInput, setPhoneInput] = useState('');
+  const [searching, setSearching] = useState(false);
   const [searchNotFound, setSearchNotFound] = useState(false);
 
   // Active tracked order
+  // Only show an order once the customer has searched for it (no list of other orders)
   const activeOrder =
-    orders.find((o) => o.id.toLowerCase() === (selectedOrderId || '').toLowerCase()) ||
-    orders[0];
+    orders.find((o) => o.id.toLowerCase() === (selectedOrderId || '').toLowerCase()) || null;
 
-  const handleSearch = (e: React.FormEvent) => {
+  // Needs BOTH the order number and the phone number used at booking (keeps other people's orders private)
+  const handleSearch = async (e: React.FormEvent) => {
     e.preventDefault();
     setSearchNotFound(false);
-    const clean = searchInput.trim().toUpperCase().replace('#', '');
-    const found = orders.find(
-      (o) =>
-        o.id.toUpperCase() === clean ||
-        o.id.toUpperCase() === `GIO-${clean}` ||
-        o.id.toUpperCase() === `FF-${clean}` ||
-        o.phone.includes(clean)
-    );
-
-    if (found) {
-      onSelectOrder(found.id);
+    const id = searchInput.trim();
+    const phone = phoneInput.trim();
+    if (!id || phone.replace(/\D/g, '').length < 9) {
+      setSearchNotFound(true);
+      return;
+    }
+    setSearching(true);
+    const ok = await onSearchOrder(id, phone);
+    setSearching(false);
+    if (ok) {
       setSearchInput('');
+      setPhoneInput('');
     } else {
       setSearchNotFound(true);
     }
@@ -174,49 +178,44 @@ export const TrackingDashboard: React.FC<TrackingDashboardProps> = ({
 
         {/* Search Bar & Order Switcher */}
         <div className="max-w-2xl mx-auto mb-10">
-          <form onSubmit={handleSearch} className="flex gap-2">
-            <div className="relative flex-1">
-              <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
-              <input
-                type="text"
-                placeholder="Enter Order # (e.g. FF-8429, FF-6120) or phone number..."
-                value={searchInput}
-                onChange={(e) => setSearchInput(e.target.value)}
-                className="w-full pl-10 pr-4 py-3 bg-slate-800/90 border border-slate-700 rounded-xl text-white placeholder-slate-400 text-sm focus:border-sky-500 focus:outline-none"
-              />
+          <form onSubmit={handleSearch} className="space-y-2">
+            <div className="flex flex-col sm:flex-row gap-2">
+              <div className="relative flex-1">
+                <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  placeholder="Order # (e.g. GIO-1234)"
+                  value={searchInput}
+                  onChange={(e) => setSearchInput(e.target.value)}
+                  className="w-full pl-10 pr-4 py-3 bg-slate-800/90 border border-slate-700 rounded-xl text-white placeholder-slate-400 text-sm focus:border-sky-500 focus:outline-none"
+                />
+              </div>
+              <div className="relative flex-1">
+                <Phone className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                <input
+                  type="tel"
+                  placeholder="Phone number used to book"
+                  value={phoneInput}
+                  onChange={(e) => setPhoneInput(e.target.value)}
+                  className="w-full pl-10 pr-4 py-3 bg-slate-800/90 border border-slate-700 rounded-xl text-white placeholder-slate-400 text-sm focus:border-sky-500 focus:outline-none"
+                />
+              </div>
             </div>
             <button
               type="submit"
-              className="px-6 py-3 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 font-bold text-sm transition-colors whitespace-nowrap"
+              disabled={searching}
+              className="w-full px-6 py-3 rounded-xl bg-sky-500 hover:bg-sky-400 disabled:opacity-60 text-slate-950 font-bold text-sm transition-colors whitespace-nowrap"
             >
-              Track
+              {searching ? 'Searching…' : 'Track My Order'}
             </button>
           </form>
 
           {searchNotFound && (
             <p className="text-xs text-rose-400 mt-2 flex items-center gap-1.5 justify-center">
               <AlertCircle className="w-3.5 h-3.5" />
-              <span>Order reference not found. Try demo orders below or book a new pickup!</span>
+              <span>Order not found. Please check the order number and the phone number you booked with.</span>
             </p>
           )}
-
-          {/* Quick Order Tabs */}
-          <div className="flex items-center justify-center gap-2 mt-4 flex-wrap">
-            <span className="text-xs text-slate-400">Available Orders:</span>
-            {orders.map((o) => (
-              <button
-                key={o.id}
-                onClick={() => onSelectOrder(o.id)}
-                className={`px-3 py-1 rounded-lg text-xs font-semibold transition-colors tabular-nums ${
-                  activeOrder?.id === o.id
-                    ? 'bg-sky-500 text-slate-950'
-                    : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
-                }`}
-              >
-                #{o.id} ({o.customerName.split(' ')[0]})
-              </button>
-            ))}
-          </div>
         </div>
 
         {/* Active Order Card */}
@@ -318,40 +317,24 @@ export const TrackingDashboard: React.FC<TrackingDashboardProps> = ({
             </div>
 
             {/* Courier & Items Details Grid */}
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-6 pt-6 border-t border-slate-700 text-xs sm:text-sm">
-              {/* Courier info */}
-              <div className="bg-slate-900/60 p-4 rounded-2xl border border-slate-700/80 space-y-2">
-                <p className="text-xs uppercase font-bold text-sky-400 tracking-wider">
-                  Assigned Courier
-                </p>
-                <div className="flex items-center gap-3 pt-1">
-                  <div className="w-10 h-10 rounded-xl bg-sky-500/20 text-sky-400 flex items-center justify-center shrink-0">
-                    <Truck className="w-5 h-5" />
-                  </div>
-                  <div>
-                    <p className="font-bold text-white">{activeOrder.driverName || 'Sipho Madlala'}</p>
-                    <p className="text-xs text-slate-400">{activeOrder.driverVehicle || 'White Toyota Proace Van'}</p>
-                  </div>
-                </div>
-                <p className="text-xs text-slate-300 pt-1">
-                  Estimated Delivery:{' '}
-                  <strong className="text-white">{activeOrder.estimatedDelivery}</strong>
-                </p>
-              </div>
-
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-6 pt-6 border-t border-slate-700 text-xs sm:text-sm">
               {/* Items Breakdown */}
               <div className="bg-slate-900/60 p-4 rounded-2xl border border-slate-700/80 space-y-2">
                 <p className="text-xs uppercase font-bold text-sky-400 tracking-wider">
                   Items in Care ({activeOrder.items.length})
                 </p>
+                <p className="text-xs text-slate-300">
+                  Estimated Delivery:{' '}
+                  <strong className="text-white">{activeOrder.estimatedDelivery}</strong>
+                </p>
                 <div className="space-y-1.5 pt-1">
                   {activeOrder.items.map((item, idx) => (
                     <div key={idx} className="flex justify-between text-xs">
                       <span className="text-slate-300 truncate max-w-[180px]">
-                        {item.quantity} {item.unit} · {item.serviceName}
+                        {formatItemQty(item)} · {item.serviceName}
                       </span>
                       <span className="font-semibold text-white tabular-nums">
-                        R{item.total}
+                        {item.unit === 'kg' && !activeOrder.isWeighed ? 'Priced by kg' : `R${item.total}`}
                       </span>
                     </div>
                   ))}
@@ -403,7 +386,7 @@ export const TrackingDashboard: React.FC<TrackingDashboardProps> = ({
           </div>
         ) : (
           <div className="text-center py-12 text-slate-400">
-            No order found. Enter your order reference above.
+            Enter your order number and phone number above to track your laundry.
           </div>
         )}
       </div>

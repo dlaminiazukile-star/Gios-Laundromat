@@ -87,10 +87,7 @@ export const PriceCalculator: React.FC<PriceCalculatorProps> = ({
     costShoeDeep;
 
   const expressFee = isExpress && subtotal > 0 ? Math.round(subtotal * 0.3) : 0;
-  const isFreeDelivery =
-    isFirstTimeCustomer ||
-    subtotal >= BUSINESS_INFO.freeDeliveryThreshold ||
-    subtotal === 0;
+  const isFreeDelivery = isFirstTimeCustomer || subtotal === 0;
   const deliveryFee = isFreeDelivery ? 0 : BUSINESS_INFO.standardDeliveryFee;
   const total = subtotal + expressFee + deliveryFee;
 
@@ -777,10 +774,10 @@ export const PriceCalculator: React.FC<PriceCalculatorProps> = ({
                   <span>Doorstep Pickup &amp; Delivery</span>
                   {deliveryFee === 0 ? (
                     <span className="text-lime-400 font-bold">
-                      {isFirstTimeCustomer ? 'FREE (1st-Time Special)' : 'FREE (Over R200)'}
+                      {isFirstTimeCustomer ? 'FREE (1st-Time Special)' : 'FREE'}
                     </span>
                   ) : (
-                    <span className="font-semibold tabular-nums">R{deliveryFee} (Orders under R200)</span>
+                    <span className="font-semibold tabular-nums">R{deliveryFee} (R80 if over 12 km from PMB Central)</span>
                   )}
                 </div>
               </div>

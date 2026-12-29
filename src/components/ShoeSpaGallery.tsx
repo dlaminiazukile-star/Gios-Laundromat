@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { images } from '../assets/images';
 import {
   Sparkles,
   ShieldCheck,
@@ -40,8 +41,8 @@ export const ShoeSpaGallery: React.FC<ShoeSpaGalleryProps> = ({ onBookShoeSpa })
     hightop: {
       name: 'Vintage High-Top Blazer Mid (Red Swoosh)',
       category: 'R90 Deep Restoration Treatment',
-      beforeImage: '/src/assets/images/hightop_before_clean_1791920474171.jpg',
-      afterImage: '/src/assets/images/hightop_red_swoosh_1791920474885.jpg',
+      beforeImage: images.hightopBefore,
+      afterImage: images.hightopRed,
       beforeLabel: 'BEFORE · Heavy Soil, Muddy Toes & Oxidized Collar',
       afterLabel: 'AFTER · Complete Deconstruct Cleanse & Supple Leather',
       summary:
@@ -50,8 +51,8 @@ export const ShoeSpaGallery: React.FC<ShoeSpaGalleryProps> = ({ onBookShoeSpa })
     jordan: {
       name: 'Air Jordan 1 Low (Wolf Grey & White)',
       category: 'R90 Deep Restoration Treatment',
-      beforeImage: '/src/assets/images/sneaker_dirty_before_1791137049111.jpg',
-      afterImage: '/src/assets/images/jordan_low_restored_1791920472974.jpg',
+      beforeImage: images.sneakerDirty,
+      afterImage: images.jordanLow,
       beforeLabel: 'BEFORE · Road Dust, Scuffed Midsole & Dull Leather',
       afterLabel: 'AFTER · Crisp Factory White Midsole & Restored Laces',
       summary:
@@ -63,7 +64,7 @@ export const ShoeSpaGallery: React.FC<ShoeSpaGalleryProps> = ({ onBookShoeSpa })
   const pastTreatments: PastTreatmentPhoto[] = [
     {
       id: 'jordan-side',
-      image: '/src/assets/images/jordan_low_restored_1791920472974.jpg',
+      image: images.jordanLow,
       title: "Air Jordan 1 Low 'Wolf Grey'",
       subtitle: 'Side Profile Restoration',
       description:
@@ -80,7 +81,7 @@ export const ShoeSpaGallery: React.FC<ShoeSpaGalleryProps> = ({ onBookShoeSpa })
     },
     {
       id: 'retro-runners',
-      image: '/src/assets/images/runner_mesh_clean_1791920473884.jpg',
+      image: images.runnerMesh,
       title: 'Chunky Retro Athletic Mesh Runners',
       subtitle: 'Mesh Foam Purge & Collar Sanitization',
       description:
@@ -97,7 +98,7 @@ export const ShoeSpaGallery: React.FC<ShoeSpaGalleryProps> = ({ onBookShoeSpa })
     },
     {
       id: 'jordan-tongue',
-      image: '/src/assets/images/jordan_pair_tongue_1791920474499.jpg',
+      image: images.jordanTongue,
       title: 'Air Jordan 1 Low Tongue & Toe Symmetry',
       subtitle: 'Top-Down Jumpman Detailing',
       description:
@@ -114,7 +115,7 @@ export const ShoeSpaGallery: React.FC<ShoeSpaGalleryProps> = ({ onBookShoeSpa })
     },
     {
       id: 'hightop-after',
-      image: '/src/assets/images/hightop_red_swoosh_1791920474885.jpg',
+      image: images.hightopRed,
       title: 'Vintage High-Top Blazer Mid (Red Swoosh)',
       subtitle: 'Deconstructed Deep Restoration Result',
       description:
@@ -131,7 +132,7 @@ export const ShoeSpaGallery: React.FC<ShoeSpaGalleryProps> = ({ onBookShoeSpa })
     },
     {
       id: 'hightop-before',
-      image: '/src/assets/images/hightop_before_clean_1791920474171.jpg',
+      image: images.hightopBefore,
       title: 'High-Top Patient Intake (Initial Condition)',
       subtitle: 'Before Heavy Grime Extraction',
       description:
@@ -389,7 +390,8 @@ export const ShoeSpaGallery: React.FC<ShoeSpaGalleryProps> = ({ onBookShoeSpa })
               Every single pair is hand-washed with premium bristle brushes matching the material: soft horsehair for delicate mesh, stiff hog hair for rubber soles, and microfiber cloth for smooth leather.
             </p>
             <div className="flex items-center gap-2 pt-2">
-              <span className="text-xs font-semibold text-emerald-400">✓ Free pickup on orders over R200</span>
+              <span className="text-xs font-semibold text-emerald-400">✓ Pickup &amp; delivery R50 in PMB Central (R80 beyond 12 km)</span>
+              <span className="text-xs font-semibold text-amber-300">✓ Shoe Spa-only bookings: minimum 2 pairs</span>
               <span className="text-slate-500">·</span>
               <span className="text-xs font-semibold text-emerald-400">✓ First-Time Customers Get 100% Free Doorstep Delivery</span>
             </div>

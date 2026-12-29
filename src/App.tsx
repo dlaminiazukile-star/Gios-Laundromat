@@ -17,53 +17,49 @@ import { Footer } from './components/Footer';
 import { InvoiceModal } from './components/InvoiceModal';
 import { AdminPortal } from './components/AdminPortal';
 import { StaffAuthModal } from './components/StaffAuthModal';
+import { PrivacyPolicy } from './components/PrivacyPolicy';
+import { TermsModal } from './components/TermsModal';
+import { AboutUs } from './components/AboutUs';
 import { MembershipSection } from './components/MembershipSection';
-import { INITIAL_DEMO_ORDERS, INITIAL_DEMO_SUBSCRIPTIONS, SERVICES } from './data/servicesData';
+import { SERVICES } from './data/servicesData';
 import { LaundryOrder, OrderItem, MemberSubscription } from './types';
+import { api, ApiError } from './services/api';
 
 export default function App() {
-  // Orders list initialized from localStorage if available, or pre-seeded demo orders
-  const [orders, setOrders] = useState<LaundryOrder[]>(() => {
-    try {
-      const saved = localStorage.getItem('fresh_fly_orders');
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
-      }
-    } catch {
-      // Fallback
-    }
-    return INITIAL_DEMO_ORDERS;
-  });
+  // Orders and subscriptions live on the server. In the public site `orders` only ever holds orders the visitor
+  // placed or tracked; once the admin logs in it holds the full list. Nothing is kept in the browser's storage.
+  const [orders, setOrders] = useState<LaundryOrder[]>([]);
+  const [subscriptions, setSubscriptions] = useState<MemberSubscription[]>([]);
+  const [syncError, setSyncError] = useState<string | null>(null);
 
-  // Subscriptions list initialized from localStorage if available, or pre-seeded demo members
-  const [subscriptions, setSubscriptions] = useState<MemberSubscription[]>(() => {
+  // Remove data older versions of the site stored in this browser
+  useEffect(() => {
     try {
-      const saved = localStorage.getItem('gio_subscriptions');
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
-      }
+      localStorage.removeItem('fresh_fly_orders');
+      localStorage.removeItem('gio_subscriptions');
+      sessionStorage.removeItem('gio_staff_session');
+      sessionStorage.removeItem('gio_staff_authenticated');
     } catch {
-      // Fallback
+      /* ignore */
     }
-    return INITIAL_DEMO_SUBSCRIPTIONS;
-  });
+  }, []);
 
-  const [selectedOrderId, setSelectedOrderId] = useState<string>('FF-8429');
+  const [selectedOrderId, setSelectedOrderId] = useState<string>('');
   const [activeInvoiceOrder, setActiveInvoiceOrder] = useState<LaundryOrder | null>(null);
   const [isAdminViewOpen, setIsAdminViewOpen] = useState<boolean>(false);
   const [isStaffAuthModalOpen, setIsStaffAuthModalOpen] = useState<boolean>(false);
+  const [sessionNotice, setSessionNotice] = useState<string | null>(null);
+  const [isPrivacyOpen, setIsPrivacyOpen] = useState<boolean>(false);
+  const [isTermsOpen, setIsTermsOpen] = useState<boolean>(false);
 
   // Preselected items passed from calculator or service card to booking form
   const [bookingPrefillItems, setBookingPrefillItems] = useState<OrderItem[]>([]);
   const [bookingPrefillExpress, setBookingPrefillExpress] = useState<boolean>(false);
   const [bookingMemberNumber, setBookingMemberNumber] = useState<string>('');
 
-  // Staff and Admin Alternative Access Handlers
-  const handleOpenStaffAccess = () => {
-    const isAuth = sessionStorage.getItem('gio_staff_authenticated') === 'true';
-    if (isAuth) {
+  // ---- Staff / admin access (server session) ----
+  const handleOpenStaffAccess = async () => {
+    if (await api.session()) {
       setIsAdminViewOpen(true);
     } else {
       setIsStaffAuthModalOpen(true);
@@ -71,63 +67,102 @@ export default function App() {
   };
 
   const handleStaffAuthSuccess = () => {
+    setSessionNotice(null);
     setIsStaffAuthModalOpen(false);
     setIsAdminViewOpen(true);
   };
 
   const handleStaffLogout = () => {
-    sessionStorage.removeItem('gio_staff_authenticated');
+    void api.logout();
     setIsAdminViewOpen(false);
-    if (window.location.hash === '#admin' || window.location.hash === '#staff') {
-      window.history.replaceState(null, '', window.location.pathname);
-    }
+    setOrders([]);
+    setSubscriptions([]);
+    setSyncError(null);
   };
 
-  // Listen for direct URL routes (#admin, #staff, ?admin) and keyboard shortcut (Ctrl+Shift+A)
+  const handleSessionExpired = () => {
+    handleStaffLogout();
+    setSessionNotice('You were logged out after 30 minutes of inactivity. Please sign in again.');
+    setIsStaffAuthModalOpen(true);
+  };
+
+  // Load the shared orders + members when the admin portal opens, and refresh every 20 seconds
   useEffect(() => {
-    const checkStaffRoute = () => {
-      const hash = window.location.hash.toLowerCase();
-      const params = new URLSearchParams(window.location.search);
-      if (hash === '#admin' || hash === '#staff' || params.has('admin') || params.has('staff')) {
-        handleOpenStaffAccess();
+    if (!isAdminViewOpen) return;
+    let cancelled = false;
+
+    const load = async (background: boolean) => {
+      try {
+        const [o, s] = await Promise.all([api.listOrders(background), api.listSubscriptions(background)]);
+        if (cancelled) return;
+        setOrders(o);
+        setSubscriptions(s);
+        setSyncError(null);
+      } catch (err) {
+        if (cancelled) return;
+        if (err instanceof ApiError && err.status === 401) {
+          handleSessionExpired();
+        } else {
+          setSyncError(err instanceof Error ? err.message : 'Could not load orders.');
+        }
       }
     };
 
-    checkStaffRoute();
-    window.addEventListener('hashchange', checkStaffRoute);
+    void load(false);
+    const timer = window.setInterval(() => void load(true), 20000);
 
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && e.shiftKey && (e.key === 'A' || e.key === 'a')) {
-        e.preventDefault();
-        handleOpenStaffAccess();
+    // Real user activity keeps the 30-minute inactivity timer alive (checked on the server)
+    let lastPing = 0;
+    const onActivity = () => {
+      const now = Date.now();
+      if (now - lastPing > 60000) {
+        lastPing = now;
+        api.ping().catch((err) => {
+          if (err instanceof ApiError && err.status === 401) handleSessionExpired();
+        });
       }
     };
-
-    window.addEventListener('keydown', handleKeyDown);
+    const events: (keyof WindowEventMap)[] = ['mousedown', 'keydown', 'touchstart', 'click'];
+    events.forEach((ev) => window.addEventListener(ev, onActivity, { passive: true }));
 
     return () => {
-      window.removeEventListener('hashchange', checkStaffRoute);
-      window.removeEventListener('keydown', handleKeyDown);
+      cancelled = true;
+      window.clearInterval(timer);
+      events.forEach((ev) => window.removeEventListener(ev, onActivity));
     };
+  }, [isAdminViewOpen]);
+
+  // Direct links: #privacy, #terms, the private staff link, and section links opened in a new tab.
+  // The staff link is not shown anywhere on the site. You can change it with VITE_ADMIN_PATH in .env.
+  // Real protection is the login itself (Supabase), not the secrecy of this link.
+  useEffect(() => {
+    const ADMIN_HASH = `#${(import.meta.env.VITE_ADMIN_PATH as string | undefined) || 'staff-3eeb4aed03'}`.toLowerCase();
+
+    const handleHash = () => {
+      const hash = window.location.hash.toLowerCase();
+      if (!hash) return;
+      if (hash === '#privacy') {
+        setIsPrivacyOpen(true);
+        return;
+      }
+      if (hash === '#terms') {
+        setIsTermsOpen(true);
+        return;
+      }
+      if (hash === ADMIN_HASH) {
+        window.history.replaceState(null, '', window.location.pathname + window.location.search);
+        void handleOpenStaffAccess();
+        return;
+      }
+      // A section link opened in a new tab: scroll to that section once the page is drawn
+      const el = document.getElementById(hash.slice(1));
+      if (el) window.setTimeout(() => el.scrollIntoView(), 80);
+    };
+
+    handleHash();
+    window.addEventListener('hashchange', handleHash);
+    return () => window.removeEventListener('hashchange', handleHash);
   }, []);
-
-  // Sync orders to localStorage whenever updated
-  useEffect(() => {
-    try {
-      localStorage.setItem('fresh_fly_orders', JSON.stringify(orders));
-    } catch {
-      // ignore
-    }
-  }, [orders]);
-
-  // Sync subscriptions to localStorage whenever updated
-  useEffect(() => {
-    try {
-      localStorage.setItem('gio_subscriptions', JSON.stringify(subscriptions));
-    } catch {
-      // ignore
-    }
-  }, [subscriptions]);
 
   const scrollToBooking = () => {
     const el = document.getElementById('booking-section');
@@ -163,7 +198,8 @@ export default function App() {
   const handleOpenBookingWithService = (serviceId: string) => {
     const s = SERVICES.find((item) => item.id === serviceId);
     if (s) {
-      const initialQty = s.category === 'laundry' ? 5 : 1;
+      // kg laundry is weighed at pickup; a Shoe Spa-only booking starts at the 2-pair minimum
+      const initialQty = s.unit === 'kg' ? 0 : s.category === 'shoe_spa' ? 2 : 1;
       setBookingPrefillItems([
         {
           serviceId: s.id,
@@ -178,27 +214,47 @@ export default function App() {
     scrollToBooking();
   };
 
-  const handleOrderCreated = (newOrder: LaundryOrder) => {
-    setOrders((prev) => [newOrder, ...prev]);
-    setSelectedOrderId(newOrder.id);
+  const reportSyncError = (err: unknown, fallback: string) => {
+    if (err instanceof ApiError && err.status === 401) {
+      handleSessionExpired();
+      return;
+    }
+    setSyncError(err instanceof Error ? err.message : fallback);
+  };
+
+  // Customer places an order: it must reach the server before we tell them it worked
+  const handleOrderCreated = async (newOrder: LaundryOrder): Promise<LaundryOrder> => {
+    const saved = await api.createOrder(newOrder);
+    setOrders((prev) => [saved, ...prev.filter((o) => o.id !== saved.id)]);
+    setSelectedOrderId(saved.id);
+    return saved;
+  };
+
+  // Customer looks up an order with the order number + phone number used at booking
+  const handleTrackSearch = async (id: string, phone: string): Promise<boolean> => {
+    try {
+      const found = await api.trackOrder(id, phone);
+      setOrders((prev) => [found, ...prev.filter((o) => o.id !== found.id)]);
+      setSelectedOrderId(found.id);
+      return true;
+    } catch {
+      return false;
+    }
   };
 
   const handleUpdateOrder = (updatedOrder: LaundryOrder) => {
-    setOrders((prev) =>
-      prev.map((o) => (o.id === updatedOrder.id ? updatedOrder : o))
-    );
-    if (selectedOrderId === updatedOrder.id) {
-      setSelectedOrderId(updatedOrder.id);
-    }
+    setOrders((prev) => prev.map((o) => (o.id === updatedOrder.id ? updatedOrder : o)));
+    api.saveOrder(updatedOrder).catch((err) => reportSyncError(err, 'Could not save the order change.'));
   };
 
   const handleDeleteOrder = (orderId: string) => {
     setOrders((prev) => prev.filter((o) => o.id !== orderId));
+    api.deleteOrder(orderId).catch((err) => reportSyncError(err, 'Could not delete the order.'));
   };
 
   const handleAddOrder = (newOrder: LaundryOrder) => {
     setOrders((prev) => [newOrder, ...prev]);
-    setSelectedOrderId(newOrder.id);
+    api.saveOrder(newOrder).catch((err) => reportSyncError(err, 'Could not save the new order.'));
   };
 
   const handleViewInvoice = (order: LaundryOrder) => {
@@ -210,53 +266,51 @@ export default function App() {
     scrollToTracking();
   };
 
-  // Subscription management handlers
+  // Subscription management (admin)
   const handleUpdateSubscription = (updatedSub: MemberSubscription) => {
     setSubscriptions((prev) =>
       prev.map((s) => (s.membershipNumber === updatedSub.membershipNumber ? updatedSub : s))
     );
+    api.saveSubscription(updatedSub).catch((err) => reportSyncError(err, 'Could not save the member change.'));
   };
 
   const handleAddSubscription = (newSub: MemberSubscription) => {
     setSubscriptions((prev) => [newSub, ...prev]);
+    api.saveSubscription(newSub).catch((err) => reportSyncError(err, 'Could not save the new member.'));
   };
 
   const handleDeleteSubscription = (memberNumber: string) => {
     setSubscriptions((prev) => prev.filter((s) => s.membershipNumber !== memberNumber));
+    api.deleteSubscription(memberNumber).catch((err) => reportSyncError(err, 'Could not delete the member.'));
   };
 
-  const handleDeductMemberAllowance = (
-    memberNumber: string,
-    coveredKg: number,
-    overageKg: number,
-    overageFee: number
-  ) => {
-    setSubscriptions((prev) =>
-      prev.map((sub) => {
-        if (sub.membershipNumber.toUpperCase() === memberNumber.toUpperCase()) {
-          const newUsedKg = sub.usedKg + coveredKg + overageKg;
-          const newRemainingKg = Math.max(0, sub.remainingKg - coveredKg);
-          const newOverageKgUsed = (sub.overageKgUsed || 0) + overageKg;
-          const newOverageCharges = (sub.overageCharges || 0) + overageFee;
-          const newUsedBookingsCount = sub.usedBookingsCount + 1;
-          return {
-            ...sub,
-            usedKg: Number(newUsedKg.toFixed(1)),
-            remainingKg: Number(newRemainingKg.toFixed(1)),
-            overageKgUsed: Number(newOverageKgUsed.toFixed(1)),
-            overageCharges: newOverageCharges,
-            usedBookingsCount: newUsedBookingsCount,
-          };
-        }
-        return sub;
-      })
-    );
+  // Public: a visitor joins a membership plan (the server issues the membership number)
+  const handlePublicSignup = async (newSub: MemberSubscription): Promise<MemberSubscription> => {
+    const saved = await api.signupMember(newSub);
+    setSubscriptions((prev) => [saved, ...prev.filter((s) => s.membershipNumber !== saved.membershipNumber)]);
+    return saved;
+  };
+
+  // Public: check a membership number (the server returns no personal contact details)
+  const handleLookupMember = async (number: string): Promise<MemberSubscription | null> => {
+    try {
+      const found = await api.lookupMember(number);
+      setSubscriptions((prev) => [found, ...prev.filter((s) => s.membershipNumber !== found.membershipNumber)]);
+      return found;
+    } catch {
+      return null;
+    }
   };
 
   // If in Admin Mode, show full operations dashboard
   if (isAdminViewOpen) {
     return (
       <div className="min-h-screen bg-slate-100 selection:bg-sky-200 selection:text-sky-900">
+        {syncError && (
+          <div role="alert" className="fixed top-3 left-1/2 -translate-x-1/2 z-[70] max-w-[92vw] px-4 py-2.5 rounded-xl bg-rose-600 text-white text-sm font-semibold shadow-2xl">
+            {syncError}
+          </div>
+        )}
         <AdminPortal
           orders={orders}
           subscriptions={subscriptions}
@@ -264,7 +318,11 @@ export default function App() {
           onDeleteOrder={handleDeleteOrder}
           onAddOrder={handleAddOrder}
           onViewInvoice={handleViewInvoice}
-          onCloseAdmin={() => setIsAdminViewOpen(false)}
+          onCloseAdmin={() => {
+            setIsAdminViewOpen(false);
+            setOrders([]);
+            setSubscriptions([]);
+          }}
           onLogoutAdmin={handleStaffLogout}
           onUpdateSubscription={handleUpdateSubscription}
           onAddSubscription={handleAddSubscription}
@@ -286,7 +344,6 @@ export default function App() {
       <Navbar
         onOpenBooking={scrollToBooking}
         onOpenTracking={scrollToTracking}
-        onSecretStaffTrigger={handleOpenStaffAccess}
       />
 
       {/* Main Content */}
@@ -297,14 +354,11 @@ export default function App() {
           onOpenCalculator={scrollToCalculator}
         />
 
+        {/* About Us */}
+        <AboutUs onOpenBooking={scrollToBooking} />
+
         {/* 2. How It Works (3 Steps) */}
         <HowItWorks onOpenBooking={scrollToBooking} />
-
-        {/* 3. Official Rate Card & Transparent Rates (from flyer/image) */}
-        <PricingBoard
-          onSelectService={handleOpenBookingWithService}
-          onOpenBooking={scrollToBooking}
-        />
 
         {/* 4. Core Services & Rates */}
         <ServicesSection
@@ -315,7 +369,10 @@ export default function App() {
         {/* 5. GIO'S LAUNDROMAT: Clean Without Limit Membership Packages */}
         <MembershipSection
           subscriptions={subscriptions}
-          onAddSubscription={handleAddSubscription}
+          onAddSubscription={handlePublicSignup}
+          onLookupMember={handleLookupMember}
+          onOpenPrivacy={() => setIsPrivacyOpen(true)}
+          onOpenTerms={() => setIsTermsOpen(true)}
           onOpenBookingWithMember={(memberNum) => {
             setBookingMemberNumber(memberNum);
             scrollToBooking();
@@ -342,22 +399,30 @@ export default function App() {
           initialMemberNumber={bookingMemberNumber}
           onOrderCreated={handleOrderCreated}
           onTrackOrder={handleTrackOrder}
-          onDeductMemberAllowance={handleDeductMemberAllowance}
+          onLookupMember={handleLookupMember}
+          onOpenPrivacy={() => setIsPrivacyOpen(true)}
+          onOpenTerms={() => setIsTermsOpen(true)}
         />
 
         {/* 8. User Dashboard to Track Order Status in Real Time */}
         <TrackingDashboard
           orders={orders}
           selectedOrderId={selectedOrderId}
-          onSelectOrder={(id) => setSelectedOrderId(id)}
+          onSearchOrder={handleTrackSearch}
           onViewInvoice={handleViewInvoice}
         />
 
         {/* 9. Suburb Coverage Checker (Pietermaritzburg) */}
         <CoverageChecker />
 
-        {/* 10. Verified 5-Star Testimonials */}
+        {/* Customer reviews (real reviews only; room for new ones) */}
         <Testimonials />
+
+        {/* 3. Official Rate Card & Transparent Rates (from flyer/image) */}
+        <PricingBoard
+          onSelectService={handleOpenBookingWithService}
+          onOpenBooking={scrollToBooking}
+        />
 
         {/* 11. Frequently Asked Questions */}
         <FAQSection />
@@ -367,7 +432,8 @@ export default function App() {
       <Footer
         onOpenBooking={scrollToBooking}
         onOpenTracking={scrollToTracking}
-        onSecretStaffTrigger={handleOpenStaffAccess}
+        onOpenPrivacy={() => setIsPrivacyOpen(true)}
+        onOpenTerms={() => setIsTermsOpen(true)}
       />
 
       {/* Floating WhatsApp Action Button */}
@@ -376,9 +442,16 @@ export default function App() {
       {/* Staff & Admin Access Passcode Gate Modal */}
       <StaffAuthModal
         isOpen={isStaffAuthModalOpen}
-        onClose={() => setIsStaffAuthModalOpen(false)}
+        notice={sessionNotice}
+        onClose={() => {
+          setIsStaffAuthModalOpen(false);
+          setSessionNotice(null);
+        }}
         onSuccess={handleStaffAuthSuccess}
       />
+
+      <PrivacyPolicy isOpen={isPrivacyOpen} onClose={() => setIsPrivacyOpen(false)} />
+      <TermsModal isOpen={isTermsOpen} onClose={() => setIsTermsOpen(false)} />
 
       {/* View Printable Invoice Modal */}
       <InvoiceModal

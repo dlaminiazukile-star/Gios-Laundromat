@@ -24,7 +24,7 @@ export const CoverageChecker: React.FC = () => {
             Covering Greater Pietermaritzburg
           </h2>
           <p className="text-slate-600 text-base mt-2">
-            Check your suburb below for scheduled doorstep pickup days and delivery turnaround. Pickups operate Monday to Saturday (09h00–12h00 &amp; 14h00–17h00), with Sundays reserved for deliveries only. 100% FREE pickup &amp; delivery for all first-time customers and all orders over R200 across PMB.
+            Check your suburb below for scheduled doorstep pickup days and delivery turnaround. Pickups operate Monday to Saturday (09h00–12h00 &amp; 14h00–17h00), with Sundays reserved for deliveries only. 100% FREE pickup &amp; delivery for all first-time customers. Pickup &amp; delivery in PMB Central is R50, adjusted to R80 once your address is more than 12 km from PMB Central.
           </p>
         </div>
 
@@ -72,7 +72,7 @@ export const CoverageChecker: React.FC = () => {
                 </span>
                 <span className="text-emerald-700 font-semibold flex items-center gap-1">
                   <CheckCircle2 className="w-3.5 h-3.5" />
-                  <span>Free &gt; R200</span>
+                  <span>{sub.beyond12km ? 'R80 pickup & delivery' : 'R50 pickup & delivery'}</span>
                 </span>
               </div>
             </div>

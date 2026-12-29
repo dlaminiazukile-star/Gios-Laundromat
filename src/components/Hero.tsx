@@ -1,4 +1,5 @@
 import React from 'react';
+import { images } from '../assets/images';
 import { Calendar, MessageCircle, ShieldCheck, Clock, CreditCard, Sparkles } from 'lucide-react';
 import { BUSINESS_INFO } from '../data/servicesData';
 import { GioLogo } from './GioLogo';
@@ -26,7 +27,7 @@ export const Hero: React.FC<HeroProps> = ({ onOpenBooking, onOpenCalculator }) =
             {/* Business Logo & Badge Lockup */}
             <div className="flex flex-col sm:flex-row items-center justify-center lg:justify-start gap-4">
               <div className="bg-white px-4 py-2 rounded-2xl shadow-sm border border-slate-200 inline-flex items-center">
-                <GioLogo size="sm" variant="dark" />
+                <GioLogo size="lg" variant="dark" tagline="html" />
               </div>
               <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-emerald-50 border border-emerald-300 text-emerald-800 text-xs sm:text-sm font-bold shadow-sm">
                 <Sparkles className="w-4 h-4 text-emerald-600" />
@@ -121,8 +122,8 @@ export const Hero: React.FC<HeroProps> = ({ onOpenBooking, onOpenCalculator }) =
           <div className="lg:col-span-5 relative">
             <div className="relative rounded-2xl overflow-hidden shadow-2xl shadow-sky-950/10 border border-slate-200 bg-white">
               <img
-                src="/src/assets/images/hero_laundry_shoes_1791137012366.jpg"
-                alt="Fresh neatly folded laundry and pristine cleaned sneaker in modern studio"
+                src={images.hero}
+                alt="Illustration of a washing machine, folded towels, a laundry basket and clean sneakers"
                 className="w-full h-80 sm:h-96 object-cover"
                 referrerPolicy="no-referrer"
               />
@@ -132,7 +133,7 @@ export const Hero: React.FC<HeroProps> = ({ onOpenBooking, onOpenCalculator }) =
                 <div className="flex items-center gap-3">
                   <div className="w-3 h-3 rounded-full bg-emerald-500 animate-pulse" />
                   <div>
-                    <p className="text-xs font-bold text-slate-900">Drivers On Route across PMB</p>
+                    <p className="text-xs font-bold text-slate-900">Doorstep pickup across PMB</p>
                     <p className="text-xs text-slate-500">Pickup slots: 09h00–12h00 &amp; 14h00–17h00 (Mon–Sat)</p>
                   </div>
                 </div>

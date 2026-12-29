@@ -3,6 +3,8 @@ import { X, Printer, CheckCircle2, CreditCard, Sparkles, MapPin, Phone, Mail, Ba
 import { LaundryOrder } from '../types';
 import { BUSINESS_INFO } from '../data/servicesData';
 import { GioLogo } from './GioLogo';
+import { formatItemQty } from '../utils/format';
+import { sendInvoiceEmail } from '../services/invoiceEmail';
 
 interface InvoiceModalProps {
   order: LaundryOrder | null;
@@ -10,7 +12,19 @@ interface InvoiceModalProps {
 }
 
 export const InvoiceModal: React.FC<InvoiceModalProps> = ({ order, onClose }) => {
+  const [emailState, setEmailState] = React.useState<{ busy: boolean; ok?: boolean; text?: string }>({ busy: false });
+
   if (!order) return null;
+
+  const handleEmail = async () => {
+    setEmailState({ busy: true });
+    const result = await sendInvoiceEmail(order);
+    setEmailState(
+      result.ok
+        ? { busy: false, ok: true, text: `Invoice emailed to ${order.email}` }
+        : { busy: false, ok: false, text: result.message }
+    );
+  };
 
   const handlePrint = () => {
     window.print();
@@ -32,6 +46,17 @@ export const InvoiceModal: React.FC<InvoiceModalProps> = ({ order, onClose }) =>
           </div>
 
           <div className="flex items-center gap-2">
+            {order.invoiceIssued && (
+              <button
+                onClick={handleEmail}
+                disabled={emailState.busy || !order.email}
+                title={order.email ? `Email invoice to ${order.email}` : 'No email address on this order'}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white text-xs font-semibold transition-colors"
+              >
+                <Mail className="w-3.5 h-3.5" />
+                <span>{emailState.busy ? 'Sending…' : order.invoiceEmailStatus === 'sent' ? 'Re-send Email' : 'Email Invoice'}</span>
+              </button>
+            )}
             <button
               onClick={handlePrint}
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-xs font-semibold transition-colors"
@@ -47,6 +72,16 @@ export const InvoiceModal: React.FC<InvoiceModalProps> = ({ order, onClose }) =>
             </button>
           </div>
         </div>
+
+        {(emailState.text || order.invoiceEmailStatus === 'sent') && (
+          <p
+            className={`px-6 py-2 text-xs font-semibold ${
+              emailState.text && !emailState.ok ? 'bg-rose-50 text-rose-700' : 'bg-emerald-50 text-emerald-800'
+            }`}
+          >
+            {emailState.text || `Emailed to ${order.email}${order.invoiceEmailedAt ? ` · ${order.invoiceEmailedAt}` : ''}`}
+          </p>
+        )}
 
         {/* Printable Invoice Container */}
         <div id="printable-invoice" className="p-8 sm:p-12 text-slate-800 space-y-8 bg-white">
@@ -184,7 +219,7 @@ export const InvoiceModal: React.FC<InvoiceModalProps> = ({ order, onClose }) =>
                       {item.serviceName}
                     </td>
                     <td className="py-3.5 px-2 text-center text-slate-600 tabular-nums">
-                      {item.quantity} {item.unit}
+                      {formatItemQty(item)}
                     </td>
                     <td className="py-3.5 px-2 text-right text-slate-600 tabular-nums">
                       R{item.unitPrice}
@@ -238,7 +273,7 @@ export const InvoiceModal: React.FC<InvoiceModalProps> = ({ order, onClose }) =>
                 <span>Pickup &amp; Delivery</span>
                 {order.deliveryFee === 0 ? (
                   <span className="text-emerald-600 font-bold">
-                    {order.isFirstTimeCustomer ? 'FREE (1st-Time Customer Special)' : 'FREE (Over R200)'}
+                    {order.isFirstTimeCustomer ? 'FREE (1st-Time Customer Special)' : 'FREE'}
                   </span>
                 ) : (
                   <span className="font-semibold tabular-nums">R{order.deliveryFee}</span>

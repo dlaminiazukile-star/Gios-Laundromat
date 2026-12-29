@@ -23,13 +23,19 @@ import { GioLogo } from './GioLogo';
 
 interface MembershipSectionProps {
   subscriptions: MemberSubscription[];
-  onAddSubscription: (newSub: MemberSubscription) => void;
+  onAddSubscription: (newSub: MemberSubscription) => Promise<MemberSubscription>;
+  onLookupMember: (memberNumber: string) => Promise<MemberSubscription | null>;
+  onOpenPrivacy?: () => void;
+  onOpenTerms?: () => void;
   onOpenBookingWithMember: (memberNumber: string) => void;
 }
 
 export const MembershipSection: React.FC<MembershipSectionProps> = ({
   subscriptions,
   onAddSubscription,
+  onLookupMember,
+  onOpenPrivacy,
+  onOpenTerms,
   onOpenBookingWithMember,
 }) => {
   // Modal states
@@ -55,10 +61,46 @@ export const MembershipSection: React.FC<MembershipSectionProps> = ({
     setIsJoinModalOpen(true);
   };
 
+  const [joinPrivacyOk, setJoinPrivacyOk] = useState(false);
+  const [joinMarketingOk, setJoinMarketingOk] = useState(false); // optional
+  const [joinErrors, setJoinErrors] = useState<Record<string, string>>({});
+
+  const clearJoinError = (key: string) =>
+    setJoinErrors((prev) => {
+      if (!prev[key]) return prev;
+      const next = { ...prev };
+      delete next[key];
+      return next;
+    });
+  const joinCls = (key: string) =>
+    joinErrors[key] ? 'border-red-500 bg-red-50 focus:border-red-500' : 'border-slate-300';
+  const joinError = (key: string) =>
+    joinErrors[key] ? (
+      <p role="alert" className="mt-1 text-xs font-bold text-red-600">
+        {joinErrors[key]}
+      </p>
+    ) : null;
+
   // Submit Join Registration
-  const handleRegisterSubscription = (e: React.FormEvent) => {
+  const handleRegisterSubscription = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!custName || !custPhone || !custAddress) return;
+    const errs: Record<string, string> = {};
+    if (!custName.trim()) errs.name = 'Please enter your full name.';
+    if (custPhone.replace(/\D/g, '').length < 9) errs.phone = 'Please enter a valid phone number.';
+    if (!custSuburb.trim()) errs.suburb = 'Please enter your suburb.';
+    if (!custAddress.trim()) errs.address = 'Please enter your street address.';
+    if (!joinPrivacyOk) errs.privacy = 'Please tick this box to agree before joining.';
+    if (Object.keys(errs).length > 0) {
+      setJoinErrors(errs);
+      const first = ['name', 'phone', 'suburb', 'address', 'privacy'].find((k) => errs[k]);
+      const el = first ? document.getElementById(`join-${first}`) : null;
+      if (el) {
+        el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        window.setTimeout(() => (el as HTMLElement).focus?.({ preventScroll: true }), 350);
+      }
+      return;
+    }
+    setJoinErrors({});
 
     // Generate unique membership number: GIO + 5 digits
     const randomDigits = Math.floor(10000 + Math.random() * 90000);
@@ -72,7 +114,9 @@ export const MembershipSection: React.FC<MembershipSectionProps> = ({
       membershipNumber,
       customerName: custName,
       phone: custPhone,
-      email: custEmail || `${custPhone.replace(/[^0-9]/g, '')}@giosmember.co.za`,
+      email: custEmail.trim(),
+      marketingConsent: joinMarketingOk,
+      marketingConsentAt: joinMarketingOk ? new Date().toISOString() : undefined,
       address: custAddress,
       suburb: custSuburb,
       tierId: selectedPlanForJoin.id,
@@ -93,8 +137,18 @@ export const MembershipSection: React.FC<MembershipSectionProps> = ({
       overageCharges: 0,
     };
 
-    onAddSubscription(newSub);
-    setNewJoinedMember(newSub);
+    try {
+      // the server issues the real membership number
+      const saved = await onAddSubscription(newSub);
+      setNewJoinedMember(saved);
+    } catch (err) {
+      setLookupError(null);
+      window.alert(
+        (err instanceof Error ? err.message : 'Could not complete sign-up.') +
+          ' Please try again or WhatsApp us.'
+      );
+      return;
+    }
 
     // Reset inputs
     setCustName('');
@@ -104,31 +158,23 @@ export const MembershipSection: React.FC<MembershipSectionProps> = ({
   };
 
   // Handle Member Lookup
-  const handleSearchMember = (e?: React.FormEvent) => {
+  const handleSearchMember = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
     setLookupError(null);
     const clean = lookupQuery.trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
 
     if (!clean) {
-      setLookupError('Please enter your Membership Number (e.g. GIO04081) or phone number.');
+      setLookupError('Please enter your Membership Number (e.g. GIO01234).');
       return;
     }
 
-    const found = subscriptions.find(
-      (s) =>
-        s.membershipNumber.toUpperCase() === clean ||
-        s.membershipNumber.toUpperCase() === `GIO${clean}` ||
-        s.phone.replace(/[^0-9]/g, '').includes(clean)
-    );
-
+    const found = await onLookupMember(clean);
     if (found) {
       setLookedUpMember(found);
       setLookupError(null);
     } else {
       setLookedUpMember(null);
-      setLookupError(
-        `No membership profile found for "${lookupQuery}". Try demo number "GIO04081" or check with Gio's support.`
-      );
+      setLookupError(`No membership found for "${lookupQuery}". Please check the number or contact Gio's support.`);
     }
   };
 
@@ -161,7 +207,6 @@ export const MembershipSection: React.FC<MembershipSectionProps> = ({
           <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
             <button
               onClick={() => {
-                setLookupQuery('GIO04081');
                 setIsLookupModalOpen(true);
               }}
               className="px-4 py-2 rounded-xl bg-slate-800/80 hover:bg-slate-700 text-sky-300 border border-slate-700 text-xs sm:text-sm font-semibold flex items-center gap-2 transition-all shadow-sm cursor-pointer"
@@ -169,10 +214,6 @@ export const MembershipSection: React.FC<MembershipSectionProps> = ({
               <Search className="w-4 h-4 text-[#00AEEF]" />
               <span>Already a Member? Check Allowance</span>
             </button>
-            <span className="text-slate-600 hidden sm:inline">|</span>
-            <span className="text-xs text-slate-400">
-              Demo Member Profile: <strong className="text-white">GIO04081</strong>
-            </span>
           </div>
         </div>
 
@@ -296,22 +337,11 @@ export const MembershipSection: React.FC<MembershipSectionProps> = ({
                 Unique Membership Number · Automatic Kilogram Tracking
               </h4>
               <p className="text-xs sm:text-sm text-slate-400 leading-relaxed">
-                When you subscribe, you receive a personal profile with a unique membership number (e.g. <strong className="text-white">GIO04081</strong>). Gio's system tracks your allowance, alerts you before you run out, calculates member-discounted rates for extra wash, and notifies you when renewal is due.
+                When you subscribe, you receive a personal profile with a unique membership number (e.g. <strong className="text-white">GIO01234</strong>). Gio's system tracks your allowance, alerts you before you run out, calculates member-discounted rates for extra wash, and notifies you when renewal is due.
               </p>
             </div>
 
             <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 shrink-0">
-              <button
-                onClick={() => {
-                  setLookupQuery('GIO04081');
-                  handleSearchMember();
-                  setIsLookupModalOpen(true);
-                }}
-                className="px-5 py-3 rounded-2xl bg-slate-800 hover:bg-slate-700 text-white font-bold text-xs sm:text-sm flex items-center justify-center gap-2 border border-slate-700 transition-colors cursor-pointer"
-              >
-                <User className="w-4 h-4 text-[#00AEEF]" />
-                <span>View Member Profile (GIO04081)</span>
-              </button>
               <button
                 onClick={() => handleOpenJoin(MEMBERSHIP_PACKAGES[1])}
                 className="px-5 py-3 rounded-2xl bg-[#00AEEF] hover:bg-sky-400 text-slate-950 font-bold text-xs sm:text-sm flex items-center justify-center gap-2 transition-colors cursor-pointer"
@@ -348,7 +378,7 @@ export const MembershipSection: React.FC<MembershipSectionProps> = ({
             </div>
 
             {!newJoinedMember ? (
-              <form onSubmit={handleRegisterSubscription} className="space-y-4 pt-4">
+              <form onSubmit={handleRegisterSubscription} noValidate className="space-y-4 pt-4">
                 {/* Select Package Selector */}
                 <div>
                   <label className="block text-xs font-bold text-slate-700 mb-1">
@@ -375,13 +405,17 @@ export const MembershipSection: React.FC<MembershipSectionProps> = ({
                     Full Name *
                   </label>
                   <input
+                    id="join-name"
                     type="text"
-                    required
                     placeholder="e.g. Siphesihle Zondi"
                     value={custName}
-                    onChange={(e) => setCustName(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm"
+                    onChange={(e) => {
+                      setCustName(e.target.value);
+                      clearJoinError('name');
+                    }}
+                    className={`w-full px-3 py-2 rounded-xl border text-sm ${joinCls('name')}`}
                   />
+                  {joinError('name')}
                 </div>
 
                 <div className="grid grid-cols-2 gap-3">
@@ -390,13 +424,17 @@ export const MembershipSection: React.FC<MembershipSectionProps> = ({
                       WhatsApp Phone *
                     </label>
                     <input
-                      type="text"
-                      required
+                      id="join-phone"
+                      type="tel"
                       placeholder="082 123 4567"
                       value={custPhone}
-                      onChange={(e) => setCustPhone(e.target.value)}
-                      className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm"
+                      onChange={(e) => {
+                        setCustPhone(e.target.value);
+                        clearJoinError('phone');
+                      }}
+                      className={`w-full px-3 py-2 rounded-xl border text-sm ${joinCls('phone')}`}
                     />
+                    {joinError('phone')}
                   </div>
 
                   <div>
@@ -404,13 +442,17 @@ export const MembershipSection: React.FC<MembershipSectionProps> = ({
                       PMB Suburb *
                     </label>
                     <input
+                      id="join-suburb"
                       type="text"
-                      required
                       placeholder="e.g. Scottsville"
                       value={custSuburb}
-                      onChange={(e) => setCustSuburb(e.target.value)}
-                      className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm"
+                      onChange={(e) => {
+                        setCustSuburb(e.target.value);
+                        clearJoinError('suburb');
+                      }}
+                      className={`w-full px-3 py-2 rounded-xl border text-sm ${joinCls('suburb')}`}
                     />
+                    {joinError('suburb')}
                   </div>
                 </div>
 
@@ -419,13 +461,17 @@ export const MembershipSection: React.FC<MembershipSectionProps> = ({
                     Street Address (For Doorstep Pickups) *
                   </label>
                   <input
+                    id="join-address"
                     type="text"
-                    required
                     placeholder="e.g. 14 Ridge Road, Complex 4B"
                     value={custAddress}
-                    onChange={(e) => setCustAddress(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm"
+                    onChange={(e) => {
+                      setCustAddress(e.target.value);
+                      clearJoinError('address');
+                    }}
+                    className={`w-full px-3 py-2 rounded-xl border text-sm ${joinCls('address')}`}
                   />
+                  {joinError('address')}
                 </div>
 
                 <div className="bg-slate-50 border border-slate-200 rounded-2xl p-4 text-xs space-y-1.5 text-slate-700">
@@ -445,6 +491,46 @@ export const MembershipSection: React.FC<MembershipSectionProps> = ({
                     • Payment due on delivery via Speedpoint card machine or cash.
                   </p>
                 </div>
+
+                <div>
+                  <label className="flex items-start gap-2 text-xs text-slate-600 cursor-pointer pt-1">
+                    <input
+                      id="join-privacy"
+                      type="checkbox"
+                      checked={joinPrivacyOk}
+                      onChange={(e) => {
+                        setJoinPrivacyOk(e.target.checked);
+                        clearJoinError('privacy');
+                      }}
+                      className={`w-4 h-4 mt-0.5 rounded text-sky-600 ${joinErrors.privacy ? 'outline outline-2 outline-red-500' : ''}`}
+                    />
+                    <span>
+                      I have read and agree to the{' '}
+                      <button type="button" onClick={() => onOpenTerms?.()} className="underline font-semibold text-sky-700">
+                        Terms of Service
+                      </button>{' '}
+                      and{' '}
+                      <button type="button" onClick={() => onOpenPrivacy?.()} className="underline font-semibold text-sky-700">
+                        Privacy Policy
+                      </button>
+                      , and agree to my details being used for my membership. *
+                    </span>
+                  </label>
+                  {joinError('privacy')}
+                </div>
+
+                <label className="flex items-start gap-2 text-xs text-slate-600 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={joinMarketingOk}
+                    onChange={(e) => setJoinMarketingOk(e.target.checked)}
+                    className="w-4 h-4 mt-0.5 rounded text-sky-600"
+                  />
+                  <span>
+                    <strong className="text-slate-700">Optional:</strong> I agree to receive occasional offers and news from Gio's
+                    Laundromat by WhatsApp, SMS or email. I can opt out at any time. Not needed to join.
+                  </span>
+                </label>
 
                 <div className="flex items-center justify-end gap-3 pt-3 border-t border-slate-200">
                   <button
@@ -545,7 +631,7 @@ export const MembershipSection: React.FC<MembershipSectionProps> = ({
             <form onSubmit={handleSearchMember} className="pt-4 flex gap-2">
               <input
                 type="text"
-                placeholder="Enter Member Number (e.g. GIO04081) or Phone..."
+                placeholder="Enter Member Number (e.g. GIO01234)"
                 value={lookupQuery}
                 onChange={(e) => setLookupQuery(e.target.value)}
                 className="flex-1 px-3 py-2 rounded-xl border border-slate-300 text-sm font-semibold focus:border-[#00AEEF] focus:outline-none uppercase"

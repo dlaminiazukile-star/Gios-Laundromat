@@ -106,7 +106,12 @@ export interface LaundryOrder {
   invoiceIssued?: boolean;
   invoiceIssuedAt?: string;
   invoiceIssuedBy?: string;
+  invoiceEmailStatus?: 'sent' | 'failed' | 'not-configured' | 'no-email';
+  invoiceEmailedAt?: string;
   isFirstTimeCustomer?: boolean;
+  privacyAcceptedAt?: string;
+  marketingConsent?: boolean;
+  marketingConsentAt?: string;
   memberNumber?: string;
   membershipTier?: 'essential' | 'comfort' | 'family';
   isMemberBooking?: boolean;
@@ -136,7 +141,9 @@ export type SubscriptionStatus = 'active' | 'payment_pending' | 'expired' | 'can
 export type SubscriptionPaymentStatus = 'paid' | 'unpaid' | 'overdue';
 
 export interface MemberSubscription {
-  membershipNumber: string; // e.g. GIO04081
+  membershipNumber: string; // e.g. GIO01234
+  marketingConsent?: boolean;
+  marketingConsentAt?: string;
   customerName: string;
   phone: string;
   email: string;
@@ -168,4 +175,6 @@ export interface SuburbCoverage {
   pickupDays: string;
   turnaroundHours: string;
   freePickupEligible: boolean;
+  /** More than 12 km from PMB Central - higher pickup & delivery fee applies */
+  beyond12km?: boolean;
 }

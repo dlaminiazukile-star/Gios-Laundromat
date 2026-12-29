@@ -23,7 +23,8 @@ import {
   Copy,
   Check,
 } from 'lucide-react';
-import { BUSINESS_INFO, SERVICES, SUBURBS_COVERAGE, MEMBERSHIP_PACKAGES } from '../data/servicesData';
+import { formatItemQty } from '../utils/format';
+import { BUSINESS_INFO, SERVICES, SUBURBS_COVERAGE, MEMBERSHIP_PACKAGES, DELIVERY_FEE_NOTE, getDeliveryFee } from '../data/servicesData';
 import { LaundryOrder, OrderItem, ShoePhotoUpload, OrderTimelineStep, MemberSubscription, PaymentMethodOption } from '../types';
 
 interface BookingFormProps {
@@ -31,15 +32,12 @@ interface BookingFormProps {
   initialExpress?: boolean;
   subscriptions?: MemberSubscription[];
   initialMemberNumber?: string;
-  onOrderCreated: (newOrder: LaundryOrder) => void;
+  onOrderCreated: (newOrder: LaundryOrder) => Promise<LaundryOrder>;
   onViewInvoice?: (order: LaundryOrder) => void;
   onTrackOrder: (orderId: string) => void;
-  onDeductMemberAllowance?: (
-    memberNumber: string,
-    coveredKg: number,
-    overageKg: number,
-    overageFee: number
-  ) => void;
+  onLookupMember?: (memberNumber: string) => Promise<unknown>;
+  onOpenPrivacy?: () => void;
+  onOpenTerms?: () => void;
 }
 
 export const BookingForm: React.FC<BookingFormProps> = ({
@@ -50,7 +48,9 @@ export const BookingForm: React.FC<BookingFormProps> = ({
   onOrderCreated,
   onViewInvoice,
   onTrackOrder,
-  onDeductMemberAllowance,
+  onLookupMember,
+  onOpenPrivacy,
+  onOpenTerms,
 }) => {
   // Member state
   const [memberNumberInput, setMemberNumberInput] = useState(initialMemberNumber);
@@ -84,16 +84,18 @@ export const BookingForm: React.FC<BookingFormProps> = ({
 
   // Selected Services
   const [selectedItems, setSelectedItems] = useState<OrderItem[]>(() => {
-    if (initialItems.length > 0) return initialItems;
+    // Laundry sold per kg is weighed at pickup, so it never carries a quantity here
+    if (initialItems.length > 0)
+      return initialItems.map((i) => (i.unit === 'kg' ? { ...i, quantity: 0, total: 0 } : i));
     // Default starting selection
     return [
       {
         serviceId: 'wash-dry',
         serviceName: 'Wash and Dry',
-        quantity: 5,
+        quantity: 0,
         unitPrice: 29,
         unit: 'kg',
-        total: 145,
+        total: 0,
       },
     ];
   });
@@ -112,6 +114,10 @@ export const BookingForm: React.FC<BookingFormProps> = ({
   // Submission state
   const [submittedOrder, setSubmittedOrder] = useState<LaundryOrder | null>(null);
   const [validationError, setValidationError] = useState('');
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [privacyAccepted, setPrivacyAccepted] = useState(false);
+  const [marketingConsent, setMarketingConsent] = useState(false); // optional
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
 
   // Look up verified subscriber
   const verifiedMember = React.useMemo(() => {
@@ -120,13 +126,23 @@ export const BookingForm: React.FC<BookingFormProps> = ({
     return subscriptions.find((s) => s.membershipNumber.toUpperCase() === clean) || null;
   }, [memberNumberInput, subscriptions]);
 
+  // Ask the server about the typed membership number (it is not downloaded in advance)
+  React.useEffect(() => {
+    const clean = memberNumberInput.trim().toUpperCase();
+    if (!onLookupMember || clean.length < 7) return;
+    const t = window.setTimeout(() => {
+      void onLookupMember(clean);
+    }, 400);
+    return () => window.clearTimeout(t);
+  }, [memberNumberInput]);
+
   // If member is verified, auto-fill contact fields if empty
   React.useEffect(() => {
     if (verifiedMember) {
-      if (!name) setName(verifiedMember.customerName);
-      if (!phone) setPhone(verifiedMember.phone);
-      if (!address) setAddress(verifiedMember.address);
-      if (!suburb) setSuburb(verifiedMember.suburb);
+      if (!name && verifiedMember.customerName) setName(verifiedMember.customerName);
+      if (!phone && verifiedMember.phone) setPhone(verifiedMember.phone);
+      if (!address && verifiedMember.address) setAddress(verifiedMember.address);
+      if (!suburb && verifiedMember.suburb) setSuburb(verifiedMember.suburb);
     }
   }, [verifiedMember]);
 
@@ -147,6 +163,15 @@ export const BookingForm: React.FC<BookingFormProps> = ({
   // Compute laundry weight (wash & fold items)
   const laundryItems = selectedItems.filter((i) => i.unit === 'kg');
   const totalLaundryKg = laundryItems.reduce((acc, i) => acc + i.quantity, 0);
+
+  // Shoe Spa on its own needs at least 2 pairs
+  const MIN_SHOE_SPA_PAIRS = 2;
+  const isShoeSpaItem = (serviceId: string) => SERVICES.find((x) => x.id === serviceId)?.category === 'shoe_spa';
+  const shoeSpaOnly = selectedItems.length > 0 && selectedItems.every((i) => isShoeSpaItem(i.serviceId));
+  const shoePairCount = selectedItems.reduce((acc, i) => acc + i.quantity, 0);
+  const shoeSpaMinimumNotMet = shoeSpaOnly && shoePairCount < MIN_SHOE_SPA_PAIRS;
+  // Per-kg laundry is priced only after it is weighed at pickup
+  const hasWeighedItems = laundryItems.length > 0;
 
   const memberCoveredKg = verifiedMember
     ? Math.min(totalLaundryKg, verifiedMember.remainingKg)
@@ -169,8 +194,8 @@ export const BookingForm: React.FC<BookingFormProps> = ({
     : selectedItems.reduce((acc, item) => acc + item.total, 0);
 
   const expressFee = isExpress && subtotal > 0 ? Math.round(subtotal * 0.3) : 0;
-  const isFreeDelivery = isFirstTimeCustomer || subtotal >= BUSINESS_INFO.freeDeliveryThreshold;
-  const deliveryFee = isFreeDelivery ? 0 : BUSINESS_INFO.standardDeliveryFee;
+  // Free for first-time customers; otherwise R50 (PMB Central) or R80 (more than 12 km away)
+  const deliveryFee = getDeliveryFee(suburb, isFirstTimeCustomer);
   const total = subtotal + expressFee + deliveryFee;
 
   // Filter suburbs by city
@@ -184,7 +209,9 @@ export const BookingForm: React.FC<BookingFormProps> = ({
     } else {
       const s = SERVICES.find((item) => item.id === serviceId);
       if (!s) return;
-      const initialQty = s.category === 'laundry' ? 5 : 1;
+      // A shoe-spa-only booking starts at the 2-pair minimum
+      const onlyShoeSpa = s.category === 'shoe_spa' && selectedItems.every((i) => isShoeSpaItem(i.serviceId));
+      const initialQty = s.unit === 'kg' ? 0 : onlyShoeSpa ? MIN_SHOE_SPA_PAIRS : 1;
       setSelectedItems([
         ...selectedItems,
         {
@@ -200,6 +227,8 @@ export const BookingForm: React.FC<BookingFormProps> = ({
   };
 
   const handleUpdateQuantity = (serviceId: string, newQty: number) => {
+    // kg items are weighed at pickup - their quantity is never edited here
+    if (selectedItems.find((i) => i.serviceId === serviceId)?.unit === 'kg') return;
     if (newQty <= 0) {
       setSelectedItems(selectedItems.filter((i) => i.serviceId !== serviceId));
       return;
@@ -243,30 +272,73 @@ export const BookingForm: React.FC<BookingFormProps> = ({
     setShoePhotos(shoePhotos.filter((p) => p.id !== id));
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  // ---- Field checks: red notice under each field, then jump to the first problem ----
+  const clearFieldError = (key: string) =>
+    setFieldErrors((prev) => {
+      if (!prev[key]) return prev;
+      const next = { ...prev };
+      delete next[key];
+      return next;
+    });
+
+  const inputCls = (key: string) =>
+    fieldErrors[key]
+      ? 'border-red-500 bg-red-50 focus:border-red-500 focus:ring-2 focus:ring-red-200'
+      : 'border-slate-300 focus:border-sky-500 focus:ring-2 focus:ring-sky-200';
+
+  const fieldError = (key: string) =>
+    fieldErrors[key] ? (
+      <p role="alert" className="mt-1.5 text-xs font-bold text-red-600 flex items-start gap-1">
+        <AlertCircle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+        <span>{fieldErrors[key]}</span>
+      </p>
+    ) : null;
+
+  const FIELD_ORDER = ['name', 'phone', 'email', 'address', 'date', 'services', 'privacy'];
+
+  const jumpToFirstError = (errs: Record<string, string>) => {
+    const first = FIELD_ORDER.find((k) => errs[k]);
+    if (!first) return;
+    const el = document.getElementById(`field-${first}`);
+    if (el) {
+      el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      window.setTimeout(() => (el as HTMLElement).focus?.({ preventScroll: true }), 400);
+    }
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isSubmitting) return;
     setValidationError('');
 
-    if (!name.trim()) {
-      setValidationError('Please enter your full name.');
-      return;
+    const errs: Record<string, string> = {};
+    if (!name.trim()) errs.name = 'Please enter your full name.';
+    if (!phone.trim() || phone.replace(/\D/g, '').length < 9) {
+      errs.phone = 'Please enter a valid phone number (e.g. 082 123 4567).';
     }
-    if (!phone.trim() || phone.length < 9) {
-      setValidationError('Please enter a valid South African phone number (e.g. 082 123 4567).');
-      return;
+    if (email.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
+      errs.email = 'This email address does not look right. Please check it, or leave it empty.';
     }
-    if (!address.trim()) {
-      setValidationError('Please enter your physical street address.');
-      return;
-    }
-    if (isSelectedDateSunday()) {
-      setValidationError('Sundays are strictly reserved for Deliveries Only (no pickups). Please choose a pickup date from Monday to Saturday.');
-      return;
+    if (!address.trim()) errs.address = 'Please enter your street address so we can find you.';
+    if (!pickupDate) {
+      errs.date = 'Please choose a pickup date.';
+    } else if (isSelectedDateSunday()) {
+      errs.date = 'Sundays are for deliveries only. Please choose a pickup date from Monday to Saturday.';
     }
     if (selectedItems.length === 0) {
-      setValidationError('Please select at least one service for your pickup.');
+      errs.services = 'Please choose at least one service.';
+    } else if (shoeSpaMinimumNotMet) {
+      errs.services = `Shoe Spa bookings need a minimum of ${MIN_SHOE_SPA_PAIRS} pairs of shoes. Please add another pair, or add laundry to your order.`;
+    }
+    if (!privacyAccepted) errs.privacy = 'Please tick this box to agree before booking.';
+
+    if (Object.keys(errs).length > 0) {
+      setFieldErrors(errs);
+      setValidationError('Some details are missing or need fixing. Please check the fields marked in red.');
+      jumpToFirstError(errs);
       return;
     }
+    setFieldErrors({});
 
     const orderId = `GIO-${Math.floor(1000 + Math.random() * 9000)}`;
     const now = new Date();
@@ -343,12 +415,13 @@ export const BookingForm: React.FC<BookingFormProps> = ({
       paymentMethod: selectedPaymentMethod,
       paymentStatus: 'outstanding',
       shoePhotos: shoePhotos.length > 0 ? shoePhotos : undefined,
-      driverName: 'Sipho M. (Area Courier)',
-      driverVehicle: 'Toyota Proace Van',
       timeline,
       isWeighed: false,
       invoiceIssued: false,
       isFirstTimeCustomer,
+      privacyAcceptedAt: new Date().toISOString(),
+      marketingConsent,
+      marketingConsentAt: marketingConsent ? new Date().toISOString() : undefined,
       memberNumber: verifiedMember ? verifiedMember.membershipNumber : undefined,
       membershipTier: verifiedMember ? verifiedMember.tierId : undefined,
       isMemberBooking: Boolean(verifiedMember),
@@ -357,18 +430,25 @@ export const BookingForm: React.FC<BookingFormProps> = ({
       memberOverageFee: verifiedMember && memberOverageFee > 0 ? memberOverageFee : undefined,
     };
 
-    if (verifiedMember && onDeductMemberAllowance) {
-      onDeductMemberAllowance(verifiedMember.membershipNumber, memberCoveredKg, memberOverageKg, memberOverageFee);
+    // Save on the server first - only show "success" once the order is really stored
+    setIsSubmitting(true);
+    try {
+      const saved = await onOrderCreated(newOrder);
+      setSubmittedOrder(saved);
+    } catch (err) {
+      setValidationError(
+        (err instanceof Error && err.message ? err.message + ' ' : '') +
+          `Your order was NOT sent. Please try again, or WhatsApp us on ${BUSINESS_INFO.phone}.`
+      );
+    } finally {
+      setIsSubmitting(false);
     }
-
-    onOrderCreated(newOrder);
-    setSubmittedOrder(newOrder);
   };
 
   // WhatsApp message builder
   const getWhatsAppMessageUrl = (order: LaundryOrder) => {
     const itemsList = order.items
-      .map((i) => `• ${i.serviceName}: ${i.quantity} ${i.unit} (R${i.total})`)
+      .map((i) => (i.unit === 'kg' ? `• ${i.serviceName}: ${formatItemQty(i)} (R${i.unitPrice}/kg)` : `• ${i.serviceName}: ${i.quantity} ${i.unit} (R${i.total})`))
       .join('\n');
 
     const paymentInfoMsg = order.paymentMethod === 'Cash on Delivery'
@@ -392,7 +472,7 @@ ${order.isMemberBooking ? `*Gio's Membership:* ${order.memberNumber} (${order.me
 ${itemsList}
 
 ${order.isMemberBooking ? `*Allowance Applied:* ${order.memberKgCovered} kg wash-and-fold covered (R0)\n${order.memberOverageKg ? `*Overage Laundry:* ${order.memberOverageKg} kg @ Member Rate = +R${order.memberOverageFee}\n` : ''}` : ''}*Subtotal:* R${order.subtotal}
-*Delivery:* ${order.deliveryFee === 0 ? (order.isFirstTimeCustomer ? 'FREE (First-Time Customer Special)' : 'FREE (Over R200 in PMB)') : `R${order.deliveryFee}`}
+*Delivery:* ${order.deliveryFee === 0 ? (order.isFirstTimeCustomer ? 'FREE (First-Time Customer Special)' : 'FREE') : `R${order.deliveryFee}`}
 *Total Estimated Due:* R${order.total}
 ${paymentInfoMsg}
 
@@ -589,12 +669,12 @@ ${order.shoePhotos && order.shoePhotos.length > 0 ? `*Shoe Photos:* ${order.shoe
             </div>
 
             {validationError && (
-              <div className="bg-rose-50 border border-rose-200 text-rose-700 text-xs sm:text-sm p-4 rounded-xl flex items-center gap-2">
+              <div className="bg-red-50 border-2 border-red-500 text-red-700 font-semibold text-xs sm:text-sm p-4 rounded-xl flex items-center gap-2">
                 <span className="font-bold">Notice:</span> {validationError}
               </div>
             )}
 
-            <form onSubmit={handleSubmit} className="space-y-8">
+            <form onSubmit={handleSubmit} noValidate className="space-y-8">
               {/* First-Time Customer Special Offer Banner */}
               <div className="bg-gradient-to-r from-emerald-500/15 via-sky-500/10 to-emerald-500/15 border-2 border-emerald-400/80 rounded-2xl p-4 sm:p-5 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 shadow-sm">
                 <div className="flex items-start gap-3.5">
@@ -659,7 +739,7 @@ ${order.shoePhotos && order.shoePhotos.length > 0 ? `*Shoe Photos:* ${order.shoe
                       <div className="flex gap-2">
                         <input
                           type="text"
-                          placeholder="Enter Membership # (e.g. GIO04081)"
+                          placeholder="Enter Membership # (e.g. GIO01234)"
                           value={memberNumberInput}
                           onChange={(e) => setMemberNumberInput(e.target.value.toUpperCase())}
                           className="flex-1 px-3.5 py-2.5 bg-slate-800/90 border border-slate-700 rounded-xl text-xs sm:text-sm font-bold text-white placeholder:text-slate-500 focus:border-[#00AEEF] focus:outline-none uppercase"
@@ -679,13 +759,11 @@ ${order.shoePhotos && order.shoePhotos.length > 0 ? `*Shoe Photos:* ${order.shoe
                           </div>
                           <div className="text-[11px] text-slate-300 space-y-0.5">
                             <p>
-                              • Wash Allowance: <strong className="text-white">{memberCoveredKg.toFixed(1)} kg</strong> covered at <strong className="text-emerald-400">R0</strong>
+                              • Wash allowance is applied automatically once your laundry is <strong className="text-white">weighed at pickup</strong>
                             </p>
-                            {memberOverageKg > 0 && (
-                              <p className="text-amber-300 font-semibold">
-                                • Extra laundry: {memberOverageKg.toFixed(1)} kg @ discounted member rate R{memberRate}/kg = +R{memberOverageFee}
-                              </p>
-                            )}
+                            <p className="text-slate-300">
+                              • Any kg above your allowance is charged at the member rate of R{memberRate}/kg
+                            </p>
                             <p className="text-slate-400">
                               • Collection &amp; delivery charged separately as per membership terms.
                             </p>
@@ -693,11 +771,11 @@ ${order.shoePhotos && order.shoePhotos.length > 0 ? `*Shoe Photos:* ${order.shoe
                         </div>
                       ) : memberNumberInput.trim() ? (
                         <p className="text-xs text-amber-300">
-                          Searching for #{memberNumberInput}... Try demo subscriber <strong className="text-white">GIO04081</strong>.
+                          Searching for #{memberNumberInput}...
                         </p>
                       ) : (
                         <p className="text-[11px] text-slate-400">
-                          Enter your membership code (e.g. GIO04081) to automatically apply your monthly allowance.
+                          Enter your membership code (e.g. GIO01234) to automatically apply your monthly allowance.
                         </p>
                       )}
                     </div>
@@ -715,13 +793,18 @@ ${order.shoePhotos && order.shoePhotos.length > 0 ? `*Shoe Photos:* ${order.shoe
                       Full Name *
                     </label>
                     <input
+                      id="field-name"
                       type="text"
-                      required
                       placeholder="e.g. Lindiwe Dlamini"
                       value={name}
-                      onChange={(e) => setName(e.target.value)}
-                      className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 focus:border-sky-500 focus:ring-2 focus:ring-sky-200 text-sm text-slate-900 transition-colors"
+                      onChange={(e) => {
+                        setName(e.target.value);
+                        clearFieldError('name');
+                      }}
+                      aria-invalid={!!fieldErrors.name}
+                      className={`w-full px-3.5 py-2.5 rounded-xl border text-sm text-slate-900 transition-colors ${inputCls('name')}`}
                     />
+                    {fieldError('name')}
                   </div>
 
                   <div>
@@ -729,26 +812,37 @@ ${order.shoePhotos && order.shoePhotos.length > 0 ? `*Shoe Photos:* ${order.shoe
                       WhatsApp / Phone Number *
                     </label>
                     <input
+                      id="field-phone"
                       type="tel"
-                      required
                       placeholder="e.g. 082 345 6789"
                       value={phone}
-                      onChange={(e) => setPhone(e.target.value)}
-                      className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 focus:border-sky-500 focus:ring-2 focus:ring-sky-200 text-sm text-slate-900 transition-colors"
+                      onChange={(e) => {
+                        setPhone(e.target.value);
+                        clearFieldError('phone');
+                      }}
+                      aria-invalid={!!fieldErrors.phone}
+                      className={`w-full px-3.5 py-2.5 rounded-xl border text-sm text-slate-900 transition-colors ${inputCls('phone')}`}
                     />
+                    {fieldError('phone')}
                   </div>
 
                   <div>
                     <label className="block text-xs font-semibold text-slate-700 mb-1">
-                      Email Address (Optional)
+                      Email Address (we email your invoice here)
                     </label>
                     <input
+                      id="field-email"
                       type="email"
-                      placeholder="For invoice copy"
+                      placeholder="you@example.com"
                       value={email}
-                      onChange={(e) => setEmail(e.target.value)}
-                      className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 focus:border-sky-500 focus:ring-2 focus:ring-sky-200 text-sm text-slate-900 transition-colors"
+                      onChange={(e) => {
+                        setEmail(e.target.value);
+                        clearFieldError('email');
+                      }}
+                      aria-invalid={!!fieldErrors.email}
+                      className={`w-full px-3.5 py-2.5 rounded-xl border text-sm text-slate-900 transition-colors ${inputCls('email')}`}
                     />
+                    {fieldError('email')}
                   </div>
 
                   <div>
@@ -776,6 +870,7 @@ ${order.shoePhotos && order.shoePhotos.length > 0 ? `*Shoe Photos:* ${order.shoe
                         </option>
                       ))}
                     </select>
+                    <p className="text-[11px] text-slate-500 mt-1.5 leading-snug">{DELIVERY_FEE_NOTE}</p>
                   </div>
 
                   <div>
@@ -783,13 +878,18 @@ ${order.shoePhotos && order.shoePhotos.length > 0 ? `*Shoe Photos:* ${order.shoe
                       Street Address &amp; House/Unit No. *
                     </label>
                     <input
+                      id="field-address"
                       type="text"
-                      required
                       placeholder="e.g. 14 Ridge Road, Complex Unit 3B"
                       value={address}
-                      onChange={(e) => setAddress(e.target.value)}
-                      className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 focus:border-sky-500 focus:ring-2 focus:ring-sky-200 text-sm text-slate-900 transition-colors"
+                      onChange={(e) => {
+                        setAddress(e.target.value);
+                        clearFieldError('address');
+                      }}
+                      aria-invalid={!!fieldErrors.address}
+                      className={`w-full px-3.5 py-2.5 rounded-xl border text-sm text-slate-900 transition-colors ${inputCls('address')}`}
                     />
+                    {fieldError('address')}
                   </div>
                 </div>
               </div>
@@ -807,20 +907,25 @@ ${order.shoePhotos && order.shoePhotos.length > 0 ? `*Shoe Photos:* ${order.shoe
                       Pickup Date *
                     </label>
                     <input
+                      id="field-date"
                       type="date"
-                      required
                       min={new Date().toISOString().split('T')[0]}
                       value={pickupDate}
                       onChange={(e) => {
                         setPickupDate(e.target.value);
+                        clearFieldError('date');
                         if (validationError) setValidationError('');
                       }}
+                      aria-invalid={!!fieldErrors.date}
                       className={`w-full px-3.5 py-2.5 rounded-xl border text-sm text-slate-900 bg-white ${
-                        isSelectedDateSunday()
+                        fieldErrors.date
+                          ? 'border-red-500 bg-red-50 focus:border-red-500 focus:ring-2 focus:ring-red-200'
+                          : isSelectedDateSunday()
                           ? 'border-amber-400 focus:border-amber-500 focus:ring-amber-200'
                           : 'border-slate-300 focus:border-sky-500 focus:ring-2 focus:ring-sky-200'
                       }`}
                     />
+                    {fieldError('date')}
                     {isSelectedDateSunday() && (
                       <div className="mt-2 p-2.5 bg-amber-50 border border-amber-200 rounded-xl text-xs text-amber-900 flex items-start gap-2 animate-shake">
                         <AlertCircle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
@@ -855,11 +960,18 @@ ${order.shoePhotos && order.shoePhotos.length > 0 ? `*Shoe Photos:* ${order.shoe
               </div>
 
               {/* Step 3: Select Services */}
-              <div className="space-y-4">
+              <div
+                id="field-services"
+                tabIndex={-1}
+                className={`space-y-4 focus:outline-none ${
+                  fieldErrors.services ? 'rounded-2xl border-2 border-red-500 bg-red-50/60 p-3 sm:p-4' : ''
+                }`}
+              >
+                {fieldError('services')}
                 <h3 className="text-sm font-bold text-slate-900 uppercase tracking-wider flex items-center justify-between border-b border-slate-100 pb-2">
                   <span className="flex items-center gap-2">
                     <Sparkles className="w-4 h-4 text-sky-600" />
-                    <span>3. Choose Your Services &amp; Quantities</span>
+                    <span>3. Choose Your Services</span>
                   </span>
                   <span className="text-xs font-normal text-slate-500">
                     Weights finalized on certified mobile scales at your door
@@ -896,7 +1008,14 @@ ${order.shoePhotos && order.shoePhotos.length > 0 ? `*Shoe Photos:* ${order.shoe
                           </div>
                         </div>
 
-                        {isSelected && currentItem && (
+                        {isSelected && currentItem && s.unit === 'kg' && (
+                          <div className="flex items-center gap-2 self-end sm:self-center bg-white px-3 py-1.5 rounded-xl border border-slate-200 text-xs font-semibold text-sky-800">
+                            <Scale className="w-4 h-4 text-sky-600" />
+                            <span>Weighed at pickup</span>
+                          </div>
+                        )}
+
+                        {isSelected && currentItem && s.unit !== 'kg' && (
                           <div className="flex items-center gap-3 self-end sm:self-center bg-white px-3 py-1.5 rounded-xl border border-slate-200">
                             <span className="text-xs font-medium text-slate-600">Qty ({s.unit}):</span>
                             <div className="flex items-center gap-2">
@@ -1194,24 +1313,27 @@ ${order.shoePhotos && order.shoePhotos.length > 0 ? `*Shoe Photos:* ${order.shoe
                     <p className="text-xs uppercase tracking-wider text-sky-400 font-bold">
                       Estimated Total Due on Delivery
                     </p>
+                    {hasWeighedItems && (
+                      <p className="text-xs text-amber-300 font-semibold mt-1">
+                        Laundry is charged per kg and added after it is weighed at pickup.
+                      </p>
+                    )}
                     {verifiedMember ? (
                       <div className="text-xs text-slate-300 mt-1 space-y-0.5">
                         <p className="text-emerald-400 font-semibold flex items-center gap-1">
                           <CheckCircle className="w-3.5 h-3.5" />
-                          <span>Member Plan: {memberCoveredKg.toFixed(1)} kg Wash-and-Fold Covered (R0)</span>
+                          <span>Member Plan: allowance applied after weighing at pickup</span>
                         </p>
-                        {memberOverageKg > 0 && (
-                          <p className="text-amber-300">
-                            +{memberOverageKg.toFixed(1)} kg additional laundry @ Member Rate R{memberRate}/kg = +R{memberOverageFee}
-                          </p>
-                        )}
+                        <p className="text-amber-300">
+                          Extra kg above your allowance @ Member Rate R{memberRate}/kg
+                        </p>
                         <p className="text-[11px] text-slate-400">
                           Collection &amp; delivery charged separately · Speedpoint on delivery
                         </p>
                       </div>
                     ) : (
                       <p className="text-xs text-slate-400">
-                        Free pickup over R200 · Payment upon delivery via card machine or cash
+                        First-time customers: free pickup &amp; delivery · Payment upon delivery via card machine or cash
                       </p>
                     )}
                   </div>
@@ -1226,10 +1348,12 @@ ${order.shoePhotos && order.shoePhotos.length > 0 ? `*Shoe Photos:* ${order.shoe
                           <span>100% FREE (1st-Time Special)</span>
                         </p>
                       ) : (
-                        <p className="text-xs text-lime-400 font-semibold">Free Delivery (Over R200)</p>
+                        <p className="text-xs text-lime-400 font-semibold">
+                          Free Delivery
+                        </p>
                       )
                     ) : (
-                      <p className="text-xs text-amber-300">Includes R{deliveryFee} delivery fee</p>
+                      <p className="text-xs text-amber-300">Includes R{deliveryFee} pickup &amp; delivery fee</p>
                     )}
                   </div>
                 </div>
@@ -1242,14 +1366,91 @@ ${order.shoePhotos && order.shoePhotos.length > 0 ? `*Shoe Photos:* ${order.shoe
                 </div>
               </div>
 
+              {shoeSpaMinimumNotMet && (
+                <p className="text-xs font-semibold text-amber-800 bg-amber-50 border border-amber-200 rounded-xl p-3 flex items-start gap-2">
+                  <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                  <span>
+                    Shoe Spa-only bookings have a minimum of {MIN_SHOE_SPA_PAIRS} pairs of shoes (you have {shoePairCount}).
+                    Add another pair, or add laundry to your order.
+                  </span>
+                </p>
+              )}
+
+              <div>
+                <label className="flex items-start gap-2.5 text-xs text-slate-600 cursor-pointer">
+                  <input
+                    id="field-privacy"
+                    type="checkbox"
+                    checked={privacyAccepted}
+                    onChange={(e) => {
+                      setPrivacyAccepted(e.target.checked);
+                      clearFieldError('privacy');
+                    }}
+                    aria-invalid={!!fieldErrors.privacy}
+                    className={`w-4 h-4 mt-0.5 rounded text-sky-600 focus:ring-sky-500 ${
+                      fieldErrors.privacy ? 'outline outline-2 outline-red-500' : ''
+                    }`}
+                  />
+                  <span>
+                    I have read and agree to the{' '}
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.preventDefault();
+                        onOpenTerms?.();
+                      }}
+                      className="underline font-semibold text-sky-700 hover:text-sky-900"
+                    >
+                      Terms of Service
+                    </button>{' '}
+                    and{' '}
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.preventDefault();
+                        onOpenPrivacy?.();
+                      }}
+                      className="underline font-semibold text-sky-700 hover:text-sky-900"
+                    >
+                      Privacy Policy
+                    </button>
+                    , and agree that {BUSINESS_INFO.name} may use my details to collect, clean, deliver and invoice this order. *
+                  </span>
+                </label>
+                {fieldError('privacy')}
+              </div>
+
+              <label className="flex items-start gap-2.5 text-xs text-slate-600 cursor-pointer">
+                <input
+                  id="field-marketing"
+                  type="checkbox"
+                  checked={marketingConsent}
+                  onChange={(e) => setMarketingConsent(e.target.checked)}
+                  className="w-4 h-4 mt-0.5 rounded text-sky-600 focus:ring-sky-500"
+                />
+                <span>
+                  <strong className="text-slate-700">Optional:</strong> I agree to receive occasional offers and news from{' '}
+                  {BUSINESS_INFO.name} by WhatsApp, SMS or email. I can opt out at any time by messaging you. This is not
+                  needed to place an order.
+                </span>
+              </label>
+
+              {validationError && (
+                <div role="alert" className="bg-red-50 border-2 border-red-500 text-red-700 text-sm font-semibold p-3.5 rounded-xl flex items-start gap-2">
+                  <AlertCircle className="w-5 h-5 shrink-0" />
+                  <span>{validationError}</span>
+                </div>
+              )}
+
               {/* Submit Buttons */}
               <div className="flex flex-col sm:flex-row items-center gap-3">
                 <button
                   type="submit"
-                  className="w-full sm:flex-1 py-4 px-6 rounded-xl bg-sky-600 hover:bg-sky-700 active:bg-sky-800 text-white font-bold text-base shadow-lg shadow-sky-600/20 transition-all flex items-center justify-center gap-2"
+                  disabled={isSubmitting}
+                  className="w-full sm:flex-1 py-4 px-6 rounded-xl bg-sky-600 hover:bg-sky-700 active:bg-sky-800 disabled:opacity-60 text-white font-bold text-base shadow-lg shadow-sky-600/20 transition-all flex items-center justify-center gap-2"
                 >
                   <Calendar className="w-5 h-5" />
-                  <span>Confirm Pickup Schedule</span>
+                  <span>{isSubmitting ? 'Sending your order…' : 'Confirm Pickup Schedule'}</span>
                 </button>
               </div>
             </form>

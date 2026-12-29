@@ -4,12 +4,15 @@ interface GioLogoProps {
   className?: string;
   variant?: 'full' | 'compact' | 'light' | 'dark';
   size?: 'sm' | 'md' | 'lg' | 'xl';
+  /** 'html' draws the slogan as real, readable text under the logo (recommended for headers) */
+  tagline?: 'svg' | 'html';
 }
 
 export const GioLogo: React.FC<GioLogoProps> = ({
   className = '',
   variant = 'full',
   size = 'md',
+  tagline = 'svg',
 }) => {
   // Height definitions for crisp scaling
   const heightClasses = {
@@ -24,11 +27,13 @@ export const GioLogo: React.FC<GioLogoProps> = ({
   const bannerBg = variant === 'light' ? '#ffffff' : '#00AEEF';
   const bannerText = variant === 'light' ? '#0f172a' : '#ffffff';
   const tagColor = variant === 'light' ? '#bae6fd' : '#00AEEF';
+  const htmlTagClass = variant === 'light' ? 'text-sky-200' : 'text-sky-700';
+  const htmlMode = tagline === 'html';
 
   return (
     <div className={`inline-flex flex-col items-center select-none ${className}`}>
       <svg
-        viewBox="0 0 520 280"
+        viewBox={htmlMode ? '0 0 520 222' : '0 0 520 280'}
         className={`${heightClasses} w-auto`}
         fill="none"
         xmlns="http://www.w3.org/2000/svg"
@@ -102,6 +107,8 @@ export const GioLogo: React.FC<GioLogoProps> = ({
           LAUNDROMAT
         </text>
 
+        {!htmlMode && (
+          <>
         {/* Bottom Tagline: CLEAN WITHOUT LIMITS */}
         <text
           x="245"
@@ -115,7 +122,16 @@ export const GioLogo: React.FC<GioLogoProps> = ({
         >
           CLEAN WITHOUT LIMITS
         </text>
+          </>
+        )}
       </svg>
+      {htmlMode && (
+        <span
+          className={`mt-1.5 text-[10px] tracking-[0.1em] sm:text-[11px] sm:tracking-[0.18em] lg:text-xs lg:tracking-[0.2em] font-extrabold uppercase leading-none whitespace-nowrap ${htmlTagClass}`}
+        >
+          Clean Without Limits
+        </span>
+      )}
     </div>
   );
 };

@@ -1,4 +1,5 @@
 import React from 'react';
+import { images } from '../assets/images';
 import { Clock, ShieldCheck, Sparkles, Scale, HeartHandshake, CheckCircle2 } from 'lucide-react';
 
 export const WhyUs: React.FC = () => {
@@ -43,8 +44,8 @@ export const WhyUs: React.FC = () => {
           <div className="lg:col-span-5 relative order-2 lg:order-1">
             <div className="relative rounded-2xl overflow-hidden shadow-2xl border border-slate-200 bg-slate-100">
               <img
-                src="/src/assets/images/delivery_service_van_1791137038486.jpg"
-                alt="Gio's Laundromat delivery driver bringing clean laundry and sneakers to a home in Pietermaritzburg"
+                src={images.van}
+                alt="Gio's Laundromat doorstep pickup and delivery in Pietermaritzburg"
                 className="w-full h-80 sm:h-96 object-cover"
                 referrerPolicy="no-referrer"
               />
@@ -55,20 +56,20 @@ export const WhyUs: React.FC = () => {
                     Local Pietermaritzburg Team
                   </p>
                   <p className="text-sm font-semibold">
-                    Proudly serving Pietermaritzburg with reliable daily routes.
+                    Proudly serving Pietermaritzburg.
                   </p>
                 </div>
               </div>
             </div>
 
-            {/* Float Metric Card */}
+            {/* Float card */}
             <div className="hidden sm:flex absolute -bottom-6 -right-6 bg-white rounded-2xl p-4 border border-slate-200 shadow-xl items-center gap-3 max-w-xs">
               <div className="w-10 h-10 rounded-xl bg-lime-100 text-lime-800 flex items-center justify-center shrink-0">
                 <CheckCircle2 className="w-6 h-6" />
               </div>
               <div>
-                <p className="text-xs font-bold text-slate-900">Over 14,000+ Clean KGs</p>
-                <p className="text-[11px] text-slate-500">Delivered across PMB with 5-star smiles</p>
+                <p className="text-xs font-bold text-slate-900">Weighed at your door</p>
+                <p className="text-[11px] text-slate-500">Clear per-kg pricing, no surprises</p>
               </div>
             </div>
           </div>
@@ -77,10 +78,10 @@ export const WhyUs: React.FC = () => {
           <div className="lg:col-span-7 space-y-6 order-1 lg:order-2">
             <div>
               <span className="text-xs sm:text-sm font-bold uppercase tracking-wider text-sky-600">
-                The Fresh &amp; Fly Promise
+                The Gio&rsquo;s Promise
               </span>
               <h2 className="text-3xl sm:text-4xl font-extrabold text-slate-900 font-display mt-1">
-                Why Thousands in Pietermaritzburg Trust Us
+                Why Choose Gio&rsquo;s Laundromat
               </h2>
               <p className="text-slate-600 text-base mt-2">
                 We're not an anonymous app; we're your friendly neighborhood laundry crew who treats your clothes and sneakers like our own.

@@ -1,15 +1,16 @@
 import React from 'react';
-import { Sparkles, MapPin, Phone, Mail, Clock, CreditCard, Lock } from 'lucide-react';
+import { Sparkles, MapPin, Phone, Mail, Clock, CreditCard } from 'lucide-react';
 import { BUSINESS_INFO } from '../data/servicesData';
 import { GioLogo } from './GioLogo';
 
 interface FooterProps {
   onOpenBooking: () => void;
   onOpenTracking: () => void;
-  onSecretStaffTrigger?: () => void;
+  onOpenPrivacy?: () => void;
+  onOpenTerms?: () => void;
 }
 
-export const Footer: React.FC<FooterProps> = ({ onOpenBooking, onOpenTracking, onSecretStaffTrigger }) => {
+export const Footer: React.FC<FooterProps> = ({ onOpenBooking, onOpenTracking, onOpenPrivacy, onOpenTerms }) => {
   return (
     <footer className="bg-slate-950 text-white border-t border-slate-800">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-16">
@@ -17,7 +18,7 @@ export const Footer: React.FC<FooterProps> = ({ onOpenBooking, onOpenTracking, o
           {/* Brand Info */}
           <div className="lg:col-span-2 space-y-4">
             <div className="bg-slate-900 border border-slate-800 p-3 rounded-2xl inline-block shadow-sm">
-              <GioLogo size="sm" variant="light" />
+              <GioLogo size="lg" variant="light" tagline="html" />
             </div>
 
             <p className="text-slate-400 text-sm max-w-sm leading-relaxed">
@@ -148,18 +149,24 @@ export const Footer: React.FC<FooterProps> = ({ onOpenBooking, onOpenTracking, o
         <div className="mt-12 pt-8 border-t border-slate-800 flex flex-col md:flex-row items-center justify-between gap-4 text-xs text-slate-500">
           <p className="flex items-center gap-2">
             <span>&copy; {new Date().getFullYear()} {BUSINESS_INFO.name}. All rights reserved. Registered in KwaZulu-Natal, South Africa.</span>
-            {onSecretStaffTrigger && (
-              <button
-                onClick={onSecretStaffTrigger}
-                title="Staff Access Gate"
-                className="text-slate-800 hover:text-slate-400 transition-colors p-1 rounded focus:outline-none"
-                aria-label="Staff Access"
-              >
-                <Lock className="w-3 h-3 opacity-60 hover:opacity-100" />
-              </button>
-            )}
           </p>
           <div className="flex items-center gap-3 text-[11px] text-slate-400">
+            {onOpenTerms && (
+              <>
+                <button onClick={onOpenTerms} className="underline hover:text-white transition-colors cursor-pointer">
+                  Terms &amp; Business Info
+                </button>
+                <span>·</span>
+              </>
+            )}
+            {onOpenPrivacy && (
+              <>
+                <button onClick={onOpenPrivacy} className="underline hover:text-white transition-colors cursor-pointer">
+                  Privacy Policy
+                </button>
+                <span>·</span>
+              </>
+            )}
             <span>laundry service Pietermaritzburg</span>
             <span>·</span>
             <span>sneaker cleaning PMB</span>

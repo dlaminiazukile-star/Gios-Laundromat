@@ -2,11 +2,25 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
+    <!-- Security: upgrade any stray http:// sub-resource to https:// and limit referrer data -->
+    <meta http-equiv="Content-Security-Policy" content="upgrade-insecure-requests" />
+    <meta name="referrer" content="strict-origin-when-cross-origin" />
+    <script>
+      // Fallback for hosts that cannot redirect: send plain-HTTP visitors to HTTPS (not on localhost / LAN)
+      (function () {
+        var h = location.hostname;
+        var local = h === 'localhost' || h === '127.0.0.1' || /^(10|192\.168|172\.(1[6-9]|2\d|3[01]))\./.test(h) || h.slice(-6) === '.local';
+        if (location.protocol === 'http:' && !local) {
+          location.replace('https://' + location.host + location.pathname + location.search + location.hash);
+        }
+      })();
+    </script>
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Gio's Laundromat – Clean Without Limits | Pietermaritzburg</title>
-    <meta name="description" content="Gio's Laundromat: Clean Without Limits. Premium pick-up and delivery laundry & professional shoe spa in Pietermaritzburg. Free pickup & delivery for first-time customers and orders over R200." />
+    <meta name="description" content="Gio's Laundromat: Clean Without Limits. Premium pick-up and delivery laundry & professional shoe spa in Pietermaritzburg. Free pickup & delivery for first-time customers." />
     <meta property="og:title" content="Gio's Laundromat – Clean Without Limits | Pietermaritzburg" />
-    <meta property="og:description" content="Gio's Laundromat: Clean Without Limits. Premium pick-up and delivery laundry & professional shoe spa in Pietermaritzburg. Free pickup & delivery for first-time customers and orders over R200." />
+    <meta property="og:description" content="Gio's Laundromat: Clean Without Limits. Premium pick-up and delivery laundry & professional shoe spa in Pietermaritzburg. Free pickup & delivery for first-time customers." />
+    <meta property="og:image" content="https://gioslaundromat.shop/og-image.jpg" />
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="Gio's Laundromat" />
     <meta name="twitter:card" content="summary_large_image" />
@@ -21,7 +35,7 @@
       "@context": "https://schema.org",
       "@type": "LocalBusiness",
       "name": "Gio's Laundromat",
-      "image": "/src/assets/images/hero_laundry_shoes_1791137012366.jpg",
+      "image": "https://gioslaundromat.shop/og-image.jpg",
       "description": "Gio's Laundromat - Clean Without Limits. Premium pick-up and delivery laundry service and shoe spa based in Pietermaritzburg, South Africa.",
       "telephone": "+27812990443",
       "email": "gioslaundromat@gmail.com",
@@ -31,7 +45,7 @@
         "addressRegion": "KwaZulu-Natal",
         "addressCountry": "ZA"
       },
-      "areaServed": ["Pietermaritzburg", "Scottsville", "Hayfields", "Clarendon", "Chase Valley", "Montrose", "Athlone", "Pelham", "Hilton", "Prestbury", "Lincoln Meade", "Wembley", "Woodlands", "Bisley", "Epworth"],
+      "areaServed": ["Pietermaritzburg", "PMB Central", "Imbali", "Scottsville", "Hayfields", "Clarendon", "Chase Valley", "Montrose", "Athlone", "Pelham", "Hilton", "Prestbury", "Lincoln Meade", "Wembley", "Woodlands", "Bisley", "Epworth"],
       "priceRange": "R20 - R180",
       "paymentAccepted": "Mobile Card Machine (Speedpoint), Cash on Delivery",
       "currenciesAccepted": "ZAR"

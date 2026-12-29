@@ -1,4 +1,5 @@
 import React from 'react';
+import { images } from '../assets/images';
 import { Sparkles, ArrowRight, Shirt, Bed, Briefcase, Footprints, Check } from 'lucide-react';
 import { GioLogo } from './GioLogo';
 
@@ -46,7 +47,7 @@ export const PricingBoard: React.FC<PricingBoardProps> = ({
                 Pietermaritzburg Rate Card
               </p>
               <p className="text-xs text-sky-200">
-                🎁 100% FREE pickup &amp; delivery for first-time customers &amp; orders over R200 · Pay on delivery
+                🎁 100% FREE pickup &amp; delivery for first-time customers · Returning: R50 in PMB Central, R80 beyond 12 km · Pay on delivery
               </p>
             </div>
           </div>
@@ -349,27 +350,27 @@ export const PricingBoard: React.FC<PricingBoardProps> = ({
               <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
                 {[
                   {
-                    img: '/src/assets/images/jordan_low_restored_1791920472974.jpg',
+                    img: images.jordanLow,
                     title: "Air Jordan 1 Low",
                     tag: "Restored Leather"
                   },
                   {
-                    img: '/src/assets/images/runner_mesh_clean_1791920473884.jpg',
+                    img: images.runnerMesh,
                     title: "Chunky Mesh Runners",
                     tag: "Ultrasonic Foam"
                   },
                   {
-                    img: '/src/assets/images/jordan_pair_tongue_1791920474499.jpg',
+                    img: images.jordanTongue,
                     title: "Jordan Tongues & Laces",
                     tag: "Jumpman Detailing"
                   },
                   {
-                    img: '/src/assets/images/hightop_red_swoosh_1791920474885.jpg',
+                    img: images.hightopRed,
                     title: "Vintage High-Top",
                     tag: "Deconstructed Deep"
                   },
                   {
-                    img: '/src/assets/images/hightop_before_clean_1791920474171.jpg',
+                    img: images.hightopBefore,
                     title: "Patient Intake Photo",
                     tag: "Before Treatment"
                   },

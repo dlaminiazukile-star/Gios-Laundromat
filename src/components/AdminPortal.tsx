@@ -61,6 +61,9 @@ import {
 } from '../types';
 import { BUSINESS_INFO, SERVICES, SUBURBS_COVERAGE, MEMBERSHIP_PACKAGES } from '../data/servicesData';
 import { GioLogo } from './GioLogo';
+import { formatItemQty } from '../utils/format';
+import { sendInvoiceEmail } from '../services/invoiceEmail';
+import { getDeliveryFee } from '../data/servicesData';
 
 interface AdminPortalProps {
   orders: LaundryOrder[];
@@ -253,6 +256,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
   const [scaleIssuer, setScaleIssuer] = useState<string>('Sipho M. (Courier Mobile Unit)');
   const [scaleNotes, setScaleNotes] = useState<string>('');
   const [sendWhatsAppOnIssue, setSendWhatsAppOnIssue] = useState<boolean>(true);
+  const [emailToast, setEmailToast] = useState<{ ok: boolean; text: string } | null>(null);
 
   // Cash Payment Recording Modal state (CASH RECEIVED ✓ workflow)
   const [cashRecordingOrder, setCashRecordingOrder] = useState<LaundryOrder | null>(null);
@@ -492,10 +496,18 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
     });
   };
 
+  const handleSetWeighedItemQty = (index: number, newQty: number) => {
+    setWeighedItems((prev) =>
+      prev.map((it, i) =>
+        i === index ? { ...it, quantity: newQty, total: Math.round(newQty * it.unitPrice) } : it
+      )
+    );
+  };
+
   const handleAddServiceToWeighedItems = (serviceId: string) => {
     const s = SERVICES.find((item) => item.id === serviceId);
     if (!s) return;
-    const initialQty = s.category === 'laundry' ? 5 : 1;
+    const initialQty = s.unit === 'kg' ? 0 : 1;
     setWeighedItems((prev) => [
       ...prev,
       {
@@ -514,7 +526,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
     if (!weighingOrder) return;
 
     const subtotal = weighedItems.reduce((sum, item) => sum + item.total, 0);
-    const deliveryFee = weighingOrder.isFirstTimeCustomer || subtotal >= 200 ? 0 : 40;
+    const deliveryFee = getDeliveryFee(weighingOrder.suburb, Boolean(weighingOrder.isFirstTimeCustomer));
     const expressFee = weighingOrder.isExpress ? Math.round(subtotal * 0.3) : 0;
     const grandTotal = subtotal + deliveryFee + expressFee;
 
@@ -569,9 +581,31 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
     onUpdateOrder(updatedOrder);
     setWeighingOrder(null);
 
+    // Invoice email agent: email the invoice to the customer as soon as it has been issued
+    if (updatedOrder.email) {
+      setEmailToast({ ok: true, text: `Emailing invoice to ${updatedOrder.email}…` });
+      sendInvoiceEmail(updatedOrder).then((result) => {
+        const stamp = new Date().toLocaleString('en-ZA', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' });
+        onUpdateOrder({
+          ...updatedOrder,
+          invoiceEmailStatus: result.ok ? 'sent' : result.reason === 'not-configured' ? 'not-configured' : 'failed',
+          invoiceEmailedAt: result.ok ? stamp : undefined,
+        });
+        setEmailToast(
+          result.ok
+            ? { ok: true, text: `Invoice emailed to ${updatedOrder.email}.` }
+            : { ok: false, text: `Invoice email not sent: ${result.message}` }
+        );
+        window.setTimeout(() => setEmailToast(null), 8000);
+      });
+    } else {
+      setEmailToast({ ok: false, text: 'No email on this order - invoice not emailed (use WhatsApp or print).' });
+      window.setTimeout(() => setEmailToast(null), 6000);
+    }
+
     // If staff wants to notify customer on WhatsApp (automatically sending invoice & EFT details upon weighing)
     if (sendWhatsAppOnIssue) {
-      const itemsSummary = weighedItems.map((i) => `${i.quantity} ${i.unit} ${i.serviceName}`).join(', ');
+      const itemsSummary = weighedItems.map((i) => `${formatItemQty(i)} ${i.serviceName}`).join(', ');
       let text = '';
       if (isEft) {
         text = `*GIO'S LAUNDROMAT - OFFICIAL TAX INVOICE & EFT DETAILS*\n\nHi ${updatedOrder.customerName}!\n\nYour laundry has been collected and certified on digital scales (${
@@ -794,10 +828,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
     const newSubtotal = editingOrder.items.reduce((sum, item) => sum + item.total, 0);
     const newExpressFee =
       editingOrder.isExpress && newSubtotal > 0 ? Math.round(newSubtotal * 0.3) : 0;
-    const newDeliveryFee =
-      editingOrder.isFirstTimeCustomer || newSubtotal >= BUSINESS_INFO.freeDeliveryThreshold
-        ? 0
-        : BUSINESS_INFO.standardDeliveryFee;
+    const newDeliveryFee = getDeliveryFee(editingOrder.suburb, Boolean(editingOrder.isFirstTimeCustomer));
     const newTotal = newSubtotal + newExpressFee + newDeliveryFee;
 
     const finalizedOrder: LaundryOrder = {
@@ -877,10 +908,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
     const itemTotal = newCustQty * service.pricePerUnit;
     const subtotal = itemTotal;
     const expressFee = newCustExpress ? Math.round(subtotal * 0.3) : 0;
-    const deliveryFee =
-      newCustFirstTime || subtotal >= BUSINESS_INFO.freeDeliveryThreshold
-        ? 0
-        : BUSINESS_INFO.standardDeliveryFee;
+    const deliveryFee = getDeliveryFee(newCustSuburb, newCustFirstTime);
     const total = subtotal + expressFee + deliveryFee;
 
     const orderId = `GIO-${Math.floor(1000 + Math.random() * 9000)}`;
@@ -962,7 +990,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
       membershipNumber,
       customerName: newSubName,
       phone: newSubPhone,
-      email: newSubEmail || `${newSubPhone.replace(/[^0-9]/g, '')}@giosmember.co.za`,
+      email: newSubEmail.trim(),
       address: newSubAddress,
       suburb: newSubSuburb,
       tierId: pkg.id,
@@ -1091,6 +1119,18 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
 
   return (
     <div className="min-h-screen bg-slate-900 text-slate-100 pb-20 selection:bg-[#00AEEF] selection:text-white">
+      {emailToast && (
+        <div
+          role="status"
+          className={`fixed bottom-5 left-1/2 -translate-x-1/2 z-[60] max-w-[92vw] px-4 py-3 rounded-xl text-sm font-semibold shadow-2xl border ${
+            emailToast.ok
+              ? 'bg-emerald-600 border-emerald-400 text-white'
+              : 'bg-rose-600 border-rose-400 text-white'
+          }`}
+        >
+          {emailToast.text}
+        </div>
+      )}
       {/* Top Founder Navigation & Command Bar */}
       <header className="sticky top-0 z-40 bg-slate-950/90 backdrop-blur-md border-b border-slate-800 shadow-xl">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-20 flex items-center justify-between gap-4">
@@ -1940,8 +1980,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                   </span>
                 </div>
                 <p className="text-xs text-slate-300 mt-1">
-                  Assigned Courier: <strong className="text-white">Sipho Madlala</strong> · Van:{' '}
-                  <strong className="text-white">Toyota Proace (KZN 482 PM)</strong> · Certified Digital Scales:{' '}
+                  Certified Digital Scales:{' '}
                   <span className="text-emerald-400 font-bold">Calibrated</span> · Mobile Speedpoint:{' '}
                   <span className="text-emerald-400 font-bold">Online</span>
                 </p>
@@ -2077,7 +2116,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                                 {order.items.map((item, idx) => (
                                   <div key={idx} className="text-xs text-slate-300">
                                     <span className="font-bold text-white tabular-nums">
-                                      {item.quantity} {item.unit}
+                                      {formatItemQty(item)}
                                     </span>{' '}
                                     · {item.serviceName}
                                   </div>
@@ -2404,7 +2443,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                               {order.items.map((item, i) => (
                                 <div key={i} className="text-xs text-slate-300">
                                   <span className="font-bold text-white tabular-nums">
-                                    {item.quantity} {item.unit}
+                                    {formatItemQty(item)}
                                   </span>{' '}
                                   · {item.serviceName}
                                 </div>
@@ -2663,7 +2702,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                           <div className="text-[11px] text-slate-400 border-t border-slate-800 pt-2 space-y-0.5">
                             {order.items.slice(0, 2).map((it, idx) => (
                               <p key={idx} className="truncate">
-                                • {it.quantity} {it.unit} {it.serviceName}
+                                • {formatItemQty(it)} {it.serviceName}
                               </p>
                             ))}
                             {order.items.length > 2 && (
@@ -3137,10 +3176,11 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                           <input
                             type="number"
                             step={item.unit === 'kg' ? '0.1' : '1'}
-                            min="0.1"
-                            value={item.quantity}
+                            min="0"
+                            value={item.quantity === 0 ? '' : item.quantity}
+                            placeholder={item.unit === 'kg' ? 'Enter kg' : '0'}
                             onChange={(e) =>
-                              handleUpdateWeighedItemQty(idx, parseFloat(e.target.value) || 0)
+                              handleSetWeighedItemQty(idx, parseFloat(e.target.value) || 0)
                             }
                             className="w-20 px-2 py-1.5 rounded-lg border border-slate-300 text-xs font-black text-center bg-white text-slate-900 focus:ring-2 focus:ring-[#00AEEF]"
                           />
@@ -3196,7 +3236,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
               {/* Financial Calculation Summary */}
               {(() => {
                 const subtotal = weighedItems.reduce((sum, item) => sum + item.total, 0);
-                const deliveryFee = weighingOrder.isFirstTimeCustomer || subtotal >= 200 ? 0 : 40;
+                const deliveryFee = getDeliveryFee(weighingOrder.suburb, Boolean(weighingOrder.isFirstTimeCustomer));
                 const expressFee = weighingOrder.isExpress ? Math.round(subtotal * 0.3) : 0;
                 const grandTotal = subtotal + deliveryFee + expressFee;
                 const totalKg = weighedItems
@@ -3225,7 +3265,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                         {deliveryFee === 0
                           ? weighingOrder.isFirstTimeCustomer
                             ? 'FREE (1st-Time Customer Special)'
-                            : 'FREE (over R200)'
+                            : 'FREE'
                           : `R${deliveryFee}`}
                       </span>
                     </div>
@@ -3301,7 +3341,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                 </button>
                 <button
                   type="submit"
-                  disabled={weighedItems.length === 0}
+                  disabled={weighedItems.length === 0 || weighedItems.some((i) => i.quantity <= 0)}
                   className="px-6 py-2.5 rounded-xl bg-[#00AEEF] hover:bg-sky-500 text-slate-950 font-bold text-xs flex items-center gap-2 shadow-md shadow-sky-200 transition-colors disabled:opacity-50 cursor-pointer"
                 >
                   <Scale className="w-4 h-4" />
